@@ -78,14 +78,16 @@ float csmTap(mat4 m, vec3 p, float bias, float texel, vec2 tile) {
   vec4 sc = m * vec4(p, 1.0);
   vec2 lo = tile - vec2(0.25 - 1.5 * texel);
   vec2 hi = tile + vec2(0.25 - 1.5 * texel);
-  if (sc.x < lo.x || sc.x > hi.x || sc.y < lo.y || sc.y > hi.y || sc.z > 1.0 || sc.z < 0.0) return 1.0;
+  // No early return before the loop: a loop that can be skipped is one with a varying number of
+  // iterations, and a lookup inside it then has undefined derivatives (fxc X3595).
+  float inside = step(lo.x, sc.x) * step(sc.x, hi.x) * step(lo.y, sc.y) * step(sc.y, hi.y) * step(sc.z, 1.0) * step(0.0, sc.z);
   float s = 0.0;
   for (int x = -1; x <= 1; x++) {
     for (int y = -1; y <= 1; y++) {
-      s += texture(uShadowMap, vec3(sc.xy + vec2(float(x), float(y)) * texel, sc.z - bias));
+      s += textureLod(uShadowMap, vec3(sc.xy + vec2(float(x), float(y)) * texel, sc.z - bias), 0.0);
     }
   }
-  return s / 9.0;
+  return mix(1.0, s / 9.0, inside);
 }
 
 float csmLevel(int i, vec3 wp, vec3 n, float off) {

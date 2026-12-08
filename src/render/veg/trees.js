@@ -23,6 +23,7 @@ uniform vec2 uThin;
 uniform float uThinK;
 uniform float uGrow;
 uniform vec2 uWind;
+uniform vec3 uLodFade;
 uniform vec4 uTankRect;
 uniform float uSnowLine;
 uniform float uSnowAmt;
@@ -37,9 +38,13 @@ varying float vLit;
 varying float vAo;
 varying float vCid;
 varying vec3 vWx;
+varying float vFade;
 ${LIGHT}
 void main() {
   float dist = length(cameraPosition - aPos.xyz);
+  // Around the first level boundary both near levels are drawn: each tree thins out through its own stipple.
+  float lf = smoothstep(uLodFade.x, uLodFade.y, dist);
+  vFade = uLodFade.z > 0.5 ? lf : (uLodFade.z < -0.5 ? 1.0 - lf : 1.0);
   float fade = 1.0 - smoothstep(uRange * 0.82, uRange, dist);
   // Before the far level takes over, every other tree shrinks away and the rest grow to keep the canopy closed.
   float farK = smoothstep(uThin.x, uThin.y, dist) * uThinK;
@@ -72,6 +77,8 @@ void main() {
   float rainK = smoothstep(0.0, 1.5, uAirTemp - 0.0065 * (aPos.y - 1200.0));
   vWx = vec3(max(alt, smoothstep(0.1, 0.7, sb.r)), max(wet, sb.g * rainK), sb.g);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  // A tree this level no longer draws is moved out of the clip volume, so it costs no fill.
+  if (vFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 
@@ -84,11 +91,15 @@ varying float vLit;
 varying float vAo;
 varying float vCid;
 varying vec3 vWx;
+varying float vFade;
 uniform float uAutumn;
 uniform sampler2D uCard;
 uniform float uKind;
 ${LIGHT}
 void main() {
+  // One stipple cell per pixel, fixed to the card. Taken before any branch: derivatives want that.
+  float stip = fract(52.9829189 * fract(dot(floor(vUv / max(fwidth(vUv), vec2(1e-6))), vec2(0.06711056, 0.00583715))));
+  if (stip >= vFade) discard;
   float leaf = step(0.0, vAo);
   float winter = clamp(uAutumn - 1.0, 0.0, 1.0);
   float bare = winter * uKind;
@@ -343,9 +354,10 @@ const LOD_SPLIT = [0.1, 0.3];
 // The far level draws every other tree, a quarter larger, to keep the canopy closed with half the cards.
 const FAR_STRIDE = 2;
 const FAR_GROW = 1.25;
-// The shadow pass never sees the richest cards: the middle level near the camera, the far level beyond.
+// The shadow pass never sees the richest cards: the middle level in the first cascade, the thinned
+// far level in the next two. Nothing samples the shadow maps beyond the last cascade, so only
+// chunks nearer than that cast.
 const SHADOW_NEAR = 320;
-const SHADOW_RANGE = 760;
 
 function makeBase(s) {
   return { conifer: coniferBase(...s.conifer), broadleaf: broadleafBase(...s.broadleaf) };
@@ -379,7 +391,7 @@ export class Trees {
     this.shadowGroup = new THREE.Group();
     this.group.add(this.shadowGroup);
     this.shadowOn = quality.shadowCascades > 0;
-    this.chunks = terrain.chunks.map((c) => ({ c, built: false, lv: null, meshes: [], shadowMeshes: [], data: null }));
+    this.chunks = terrain.chunks.map((c) => ({ c, built: false, lv: null, dual: false, meshes: [], meshesB: [], shadowMeshes: [], data: null }));
   }
 
   // Near the camera chunks use the richest base; further out they switch to
@@ -394,6 +406,10 @@ export class Trees {
       m.broadleaf.dispose();
     }
     const sw = this.range * (this.levels > 2 ? LOD_SPLIT[1] : LOD_SPLIT[0]);
+    // Trees change from the richest cards to the next level between these two distances.
+    const b0 = this.range * LOD_SPLIT[0] * 0.94;
+    const b1 = this.range * LOD_SPLIT[0] * 1.06;
+    this.fadeEnd = b1;
     this.lit = s.map((_, lv) => {
       const thin = this.levels > 1 && lv === this.levels - 2 ? 1 : 0;
       const mk = (kind) => new THREE.ShaderMaterial({
@@ -402,6 +418,8 @@ export class Trees {
           uRange: { value: this.range }, uWind: U.uWind, uTankRect: U.uTankRect, uAutumn: U.uAutumn, uSnowLine: U.uSnowLine, uSnowAmt: U.uSnowAmt,
           uSimA: U.uSimA, uSimB: U.uSimB, uCard: { value: this.cards[kind] }, uKind: { value: kind === 'broadleaf' ? 1 : 0 },
           uThin: { value: new THREE.Vector2(sw * 0.55, sw * 0.98) }, uThinK: { value: thin }, uGrow: { value: FAR_GROW },
+          // -1: fades out over the band, 1: fades in, 0: always drawn.
+          uLodFade: { value: new THREE.Vector3(b0, b1, this.levels < 2 ? 0 : lv === 0 ? -1 : lv === 1 ? 1 : 0) },
         }, lightUniforms()),
       });
       return { conifer: mk('conifer'), broadleaf: mk('broadleaf') };
@@ -482,8 +500,8 @@ export class Trees {
     ch.built = true;
   }
 
-  _rebuild(ch, lv) {
-    for (const m of ch.meshes) {
+  _rebuild(ch, lv, dual) {
+    for (const m of ch.meshes.concat(ch.meshesB)) {
       this.group.remove(m);
       m.geometry.dispose();
     }
@@ -492,21 +510,34 @@ export class Trees {
       m.geometry.dispose();
     }
     ch.meshes = [];
+    ch.meshesB = [];
     ch.shadowMeshes = [];
-    const base = this.base[lv];
     const last = this.levels - 1;
-    const far = last > 0 && lv === last;
-    const near = this.base[Math.min(1, last)];
+    this._fill(ch, lv, ch.meshes);
+    // Around the first boundary the other near level is drawn as well, and each tree picks its share.
+    if (dual) this._fill(ch, lv === 0 ? 1 : 0, ch.meshesB);
+    if (this.shadowOn) {
+      const near = this.base[Math.min(1, last)];
+      for (const kind of ['conifer', 'broadleaf']) {
+        const data = ch.data[kind];
+        if (!data) continue;
+        // Both proxies serve the chunks inside the shadow range: the middle level for the first cascade, the thinned far level for the next two.
+        ch.shadowMeshes.push(this._mesh(near[kind], data, ch, kind, 1, 1, 3));
+        if (last > 0) ch.shadowMeshes.push(this._mesh(this.base[last][kind], data, ch, kind, FAR_STRIDE, FAR_GROW, 4));
+      }
+    }
+    ch.lv = lv;
+    ch.dual = dual;
+  }
+
+  _fill(ch, lv, out) {
+    const base = this.base[lv];
+    const far = this.levels > 1 && lv === this.levels - 1;
     for (const kind of ['conifer', 'broadleaf']) {
       const data = ch.data[kind];
       if (!data) continue;
-      ch.meshes.push(this._mesh(base[kind], data, ch, kind, far ? FAR_STRIDE : 1, far ? FAR_GROW : 1, 0, this.lit[lv][kind]));
-      if (!this.shadowOn) continue;
-      // Near the camera the shadow keeps every tree at the middle level; further out it thins like the far level.
-      ch.shadowMeshes.push(this._mesh(near[kind], data, ch, kind, 1, 1, 3));
-      if (last > 0) ch.shadowMeshes.push(this._mesh(this.base[last][kind], data, ch, kind, FAR_STRIDE, FAR_GROW, 4));
+      out.push(this._mesh(base[kind], data, ch, kind, far ? FAR_STRIDE : 1, far ? FAR_GROW : 1, 0, this.lit[lv][kind]));
     }
-    ch.lv = lv;
   }
 
   setQuality(q) {
@@ -516,7 +547,7 @@ export class Trees {
     this.shadowOn = q.shadowCascades > 0;
     this._shapes(q);
     for (const ch of this.chunks) {
-      for (const m of ch.meshes) {
+      for (const m of ch.meshes.concat(ch.meshesB)) {
         this.group.remove(m);
         m.geometry.dispose();
       }
@@ -525,9 +556,11 @@ export class Trees {
         m.geometry.dispose();
       }
       ch.meshes = [];
+      ch.meshesB = [];
       ch.shadowMeshes = [];
       ch.built = false;
       ch.lv = null;
+      ch.dual = false;
     }
   }
 
@@ -544,10 +577,13 @@ export class Trees {
       let lv = 0;
       if (this.levels > 1 && d > r * LOD_SPLIT[0]) lv = 1;
       if (this.levels > 2 && d > r * LOD_SPLIT[1]) lv = 2;
-      if (vis && ch.lv !== lv) this._rebuild(ch, lv);
+      // A chunk that still reaches into the band around the first boundary is drawn at both near levels.
+      const dual = this.levels > 1 && d < this.fadeEnd;
+      if (vis && (ch.lv !== lv || ch.dual !== dual)) this._rebuild(ch, lv, dual);
       for (const m of ch.meshes) m.visible = vis;
-      const sv = vis && d < SHADOW_RANGE;
-      for (let i = 0; i < ch.shadowMeshes.length; i++) ch.shadowMeshes[i].visible = sv && (i === 0 ? d < SHADOW_NEAR : d >= SHADOW_NEAR);
+      for (const m of ch.meshesB) m.visible = vis;
+      const sv = vis && d < SHADOW_NEAR;
+      for (const m of ch.shadowMeshes) m.visible = sv;
     }
   }
 }

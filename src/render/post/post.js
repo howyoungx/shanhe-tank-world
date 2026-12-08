@@ -98,7 +98,8 @@ uniform vec4 uAO;
 uniform vec2 uProjScale;
 uniform vec2 uTexel;
 ${DEPTH_FN}
-vec3 vpos(vec2 uv) { float z = viewZ(texture2D(tDepth, uv).r); return vec3((uv * 2.0 - 1.0) * uProj.xy * z, -z); }
+// The lookup sits in a loop after an early return: take it at level 0, not through derivatives.
+vec3 vpos(vec2 uv) { float z = viewZ(textureLod(tDepth, uv, 0.0).r); return vec3((uv * 2.0 - 1.0) * uProj.xy * z, -z); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
   float d0 = texture2D(tDepth, vUv).r;

@@ -154,8 +154,11 @@ export class Game {
     window.addEventListener('resize', () => this._resize());
     this._resize();
     // Compile every shader before the first frame: with KHR_parallel_shader_compile this runs off the main thread.
+    // Without the extension three.js warns and gains nothing, so it is checked first.
     try {
-      await this.renderer.gl.compileAsync(this.scene, this.camera);
+      const gl = this.renderer.gl.getContext();
+      if (gl.getExtension('KHR_parallel_shader_compile')) await this.renderer.gl.compileAsync(this.scene, this.camera);
+      else this.renderer.gl.compile(this.scene, this.camera);
     } catch (err) {
       /* the first frame compiles on demand instead */
     }

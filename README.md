@@ -6,7 +6,7 @@
 
 ## 怎么跑
 
-需要 Node.js 20.19+ 或 22.12+（开发和验证用的是 24.20.0）和 npm。截图、证明题、端到端、帧率四个脚本另需本机装有 Chrome 或 Edge（可用环境变量 `CHROME_PATH` 指定路径）。
+需要 Node.js 20.19+ 或 22.12+（开发和验证用的是 24.20.0）和 npm。截图、联络表、证明题、端到端、帧率五个脚本另需本机装有 Chrome 或 Edge（可用环境变量 `CHROME_PATH` 指定路径）。
 
 ```bash
 npm install
@@ -24,6 +24,7 @@ Windows 的 PowerShell 如果因为执行策略拦截 `npm.ps1`，把上面的 `
 | `npm run proof` | 通过页面的 `advance()` 跑 60 秒证明题曲线（`npm run proof -- 3` 是只挤 3 秒） |
 | `npm run e2e` | 用真实鼠标输入做端到端检查：抓云、挤 8 秒、进缸、出缸 |
 | `npm run fps` | 三档画质、宏观与缸内的帧率探针（`--throttle=4`、`--swiftshader`、`--size=390x844 --mobile`） |
+| `npm run strip` | 连续帧联络表：把一个片段的连续帧拼成一张图，另出逐帧差分图、反复跳变图和统计，用来从静帧判断运动（`-- --list` 列片段，`-- --lod` 打印树木分级切换，`-- --series` 打印逐帧差分，`-- 路径/spec.json` 跑自定义片段）。输出到 `scratch/strips/` |
 | `npm run prepare-data` | 从 `data/yosemite/` 重新生成 `public/data/yosemite/*.shc`。产物已随工程提供，只有源数据变了才需要 |
 
 `node tools/calibrate.mjs` 是不开浏览器的标定台，直接在 Node 里跑天气加内核并打印上瀑布崖缘的流量过程线。
@@ -149,7 +150,7 @@ src/
   ui/                     hud 展签、托盘、设置、帮助 · icons 内联 SVG · style.css
   audio/                  Web Audio 程序生成的声音
 tests/                    node --test：sim、weather、sun、routes、gestures
-tools/                    prepare-data · shot · proof · e2e · fps · calibrate · lib/raw-data.js
+tools/                    prepare-data · shot · strip · proof · e2e · fps · calibrate · lib/raw-data.js
 shots/                    十张验收图
 ```
 

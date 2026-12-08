@@ -39,7 +39,8 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    // Puppeteer reports console.warn as 'warn'; 'warning' never matches, so both are listed.
+    if (m.type() === 'error' || m.type() === 'warn' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text());
   });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
@@ -92,7 +93,7 @@ try {
   const below = peak[1] >= 1 ? nums.find((r) => r[0] > peak[0] && r[1] < 1) : null;
   console.log(JSON.stringify({ squeeze: secs, base: baseQ, tRise: rise ? rise[0] : null, tPeak: peak[0], peak: peak[1], godPeak: peak[2], tBelow1: below ? below[0] : null }));
   if (errors.length) {
-    console.log('console errors:', errors.slice(0, 5));
+    console.log('console errors and warnings:', errors.slice(0, 5));
     code = 1;
   }
 } finally {

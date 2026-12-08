@@ -37,10 +37,14 @@ function findChrome() {
 const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 5198, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args: ['--no-sandbox', '--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+// One browser per page: the GPU process keeps compiled programs, and a program's warnings are
+// only reported the first time it is linked.
+const launch = () => puppeteer.launch({ executablePath: findChrome(), headless: true, args: ['--no-sandbox', '--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const errors = [];
 const watch = (page, tag) => {
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(tag + ': ' + m.text()); });
+  // Puppeteer reports console.warn as 'warn'; 'warning' never matches, so both are listed.
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn' || m.type() === 'warning') errors.push(tag + ' ' + m.type() + ': ' + m.text()); });
   page.on('pageerror', (e) => errors.push(tag + ' pageerror: ' + e.message));
 };
 
@@ -265,7 +269,8 @@ if (ring) {
 await page.close();
 
 /* ---------- C: hints and narrative on a normal start ---------- */
-const p2 = await browser.newPage();
+const browser2 = await launch();
+const p2 = await browser2.newPage();
 watch(p2, 'C');
 await p2.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
 await p2.goto(base + '?q=low&lang=zh', { waitUntil: 'load' });
@@ -341,9 +346,10 @@ check('narrative lines never closer than 5 s, at most 3 in 30 s', log.lines.leng
 check('each hint appears once', new Set(log.hints.map((h) => h[1])).size === log.hints.length, log.hints.map((h) => h[1]).join(','));
 await p2.close();
 
-console.log('console errors:', errors.length ? errors.slice(0, 8) : 'none');
+console.log('console errors and warnings:', errors.length ? errors.slice(0, 8) : 'none');
 if (errors.length) failed++;
 console.log(failed ? failed + ' check(s) FAILED' : 'all checks passed');
 await browser.close();
+await browser2.close();
 await server.close();
 process.exitCode = failed ? 1 : 0;

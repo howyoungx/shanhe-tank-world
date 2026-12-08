@@ -13,6 +13,7 @@
     "proof": "node tools/proof.mjs",
     "e2e": "node tools/e2e.mjs",
     "fps": "node tools/fps.mjs",
+    "strip": "node tools/strip.mjs",
     "prepare-data": "node tools/prepare-data.mjs"
   },
   "dependencies": {

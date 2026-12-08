@@ -46,6 +46,8 @@ vec2 worleyP(vec2 p, float per) {
   return sqrt(vec2(f1, f2));
 }
 float height(vec2 uv) {
+  // One return: an early return in the branch leaves the result 'potentially uninitialized' (fxc X4000).
+  float h;
   if (uKind < 0.5) {
     // Fractured granite: warped blocks, ridged veins, grain.
     vec2 warp = 0.16 * vec2(fbmP(uv * 8.0, 8.0, 3), fbmP(uv * 8.0 + 4.7, 8.0, 3));
@@ -54,14 +56,15 @@ float height(vec2 uv) {
     float blocks = 1.0 - w.x * 0.55;
     float ridge = 1.0 - abs(2.0 * fbmP(uv * 12.0 + 2.3, 12.0, 5) - 1.0);
     float grain = fbmP(uv * 64.0, 64.0, 3);
-    return (blocks * 0.5 + ridge * 0.22 + grain * 0.14) * mix(0.3, 1.0, crack) + 0.12 * fbmP(uv * 3.0, 3.0, 4);
+    h = (blocks * 0.5 + ridge * 0.22 + grain * 0.14) * mix(0.3, 1.0, crack) + 0.12 * fbmP(uv * 3.0, 3.0, 4);
   }
   // Ground: clumps of grass and litter over broad patches.
   vec2 w = worleyP(uv * 22.0, 22.0);
   float tuft = 1.0 - smoothstep(0.0, 0.75, w.x);
   float fine = fbmP(uv * 48.0, 48.0, 4);
   float broad = fbmP(uv * 4.0, 4.0, 4);
-  return tuft * 0.45 + fine * 0.3 + broad * 0.25;
+  h = tuft * 0.45 + fine * 0.3 + broad * 0.25;
+  return h;
 }
 void main() {
   float e = uTexel;

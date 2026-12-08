@@ -73,7 +73,8 @@ try {
     if (filters.length && !filters.some((f) => s.name.includes(f))) continue;
     const page = await browser.newPage();
     const errors = [];
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    // Puppeteer reports console.warn as 'warn'; 'warning' never matches, so both are listed.
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
     page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     await page.setViewport({ width: vw, height: vh, deviceScaleFactor: opt.mobile ? 2 : 1, isMobile: !!opt.mobile, hasTouch: !!opt.mobile });
     if (throttle > 1) {
@@ -88,7 +89,7 @@ try {
     await sleep(s.settle);
     const st = await page.evaluate(() => Object.assign({}, window.__game.stats));
     rows.push({ name: s.name, readyMs, fps: +st.fps.toFixed(1), frameMs: +st.frameMs.toFixed(2), drawCalls: st.drawCalls, triangles: st.triangles, renderScale: st.renderScale, quality: st.quality, errors: errors.length });
-    if (errors.length) console.log('   errors:', errors.slice(0, 3));
+    if (errors.length) console.log('   errors/warnings:', errors.slice(0, 3));
     await page.close();
   }
 } finally {

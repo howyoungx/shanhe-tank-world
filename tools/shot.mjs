@@ -119,21 +119,26 @@ async function main() {
   const gpuArgs = opt.swiftshader
     ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
     : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
-  const browser = await puppeteer.launch({
-    executablePath: exe,
-    headless: true,
-    args: ['--no-sandbox', '--hide-scrollbars', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...gpuArgs],
-  });
   let failed = 0;
-  try {
-    const list = SHOTS.filter((s) => !filters.length || filters.some((f) => s.name.includes(f)));
-    for (const s of list) {
+  let errors = 0;
+  let warnings = 0;
+  const list = SHOTS.filter((s) => !filters.length || filters.some((f) => s.name.includes(f)));
+  for (const s of list) {
+    // One browser per shot: the GPU process keeps compiled programs, and a program's warnings
+    // are only reported the first time it is linked.
+    const browser = await puppeteer.launch({
+      executablePath: exe,
+      headless: true,
+      args: ['--no-sandbox', '--hide-scrollbars', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', ...gpuArgs],
+    });
+    try {
       const page = await browser.newPage();
       const logs = [];
       const external = [];
       const origin = new URL(base).origin;
       page.on('console', (m) => {
-        if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text());
+        // Puppeteer reports console.warn as 'warn'; 'warning' never matches, so both are listed.
+        if (m.type() === 'error' || m.type() === 'warn' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text());
       });
       page.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
       page.on('requestfailed', (r) => logs.push('requestfailed: ' + r.url()));
@@ -151,6 +156,8 @@ async function main() {
         await page.evaluate(() => { window.__game._game.story.seen = {}; });
         if (s.run) await s.run(page);
         await page.evaluate((n) => window.__game.waitFrames(n), s.frames || 4);
+        // Let the simulation worker catch up, so the picture does not depend on how busy the machine was.
+        await page.evaluate(async () => { await window.__game._game.sim.totals(); await window.__game.waitFrames(2); });
         if (opt.eval) {
           console.log('eval:', await page.evaluate(opt.eval));
           await page.evaluate((n) => window.__game.waitFrames(n), 4);
@@ -169,15 +176,20 @@ async function main() {
         }
       }
       for (const l of logs.slice(0, 12)) console.log('   ', l);
+      for (const l of logs) {
+        if (l.startsWith('error') || l.startsWith('pageerror') || l.startsWith('requestfailed')) errors++;
+        else warnings++;
+      }
       if (external.length) console.log('    EXTERNAL REQUESTS', external.slice(0, 5));
       await page.close();
-      await sleep(150);
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
-    await server.close();
+    await sleep(150);
   }
-  if (failed) process.exitCode = 1;
+  await server.close();
+  console.log(list.length + ' shots: ' + errors + ' errors, ' + warnings + ' warnings' + (failed ? ', ' + failed + ' failed' : ''));
+  if (failed || errors || warnings) process.exitCode = 1;
 }
 
 main().catch((e) => {
