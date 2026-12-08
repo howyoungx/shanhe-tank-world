@@ -108,7 +108,8 @@ export class Game {
     this.hall = new Hall();
     this.tank = new Tank(this.world);
     this.tank.setRingRows(this.i18n.lang === 'zh');
-    this.clouds = new Clouds(quality);
+    this.clouds = new Clouds(quality, this.renderer.post, this.renderer.hdr);
+    this.renderer.clouds = this.clouds;
     this.sky = new Sky();
     this.sky.mesh.visible = false;
     this.water = new Water(this.world, quality);
@@ -337,6 +338,7 @@ export class Game {
       }
       this.terrain.setQuality(this.renderer.quality);
       this.trees.setQuality(this.renderer.quality);
+      this.clouds.setQuality(this.renderer.quality);
       this.renderer.treeRange = this.renderer.quality.treeRange;
     } else if (key === 'fps') this.renderer.targetFps = Number(v) || 0;
     else if (key === 'mute') this.sound.setMuted(!!v);
@@ -569,6 +571,7 @@ export class Game {
     const snowState = snowLineState(this.doy);
     U.uSnowLine.value = snowState.line;
     U.uSnowAmt.value = Math.min(1, snowState.amp * 4);
+    U.uAirTemp.value = airTemp1200(this.doy, this.hour);
 
     if (this._introEnd && this.realTime > this._introEnd) {
       this._introEnd = 0;

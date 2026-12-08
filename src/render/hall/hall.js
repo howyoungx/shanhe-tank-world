@@ -118,6 +118,7 @@ export class Hall {
     }));
     cone.position.set(0, (top + PLINTH_TOP) / 2, 0);
     cone.renderOrder = 6;
+    cone.layers.set(2);
     this.group.add(cone);
 
     for (const m of this.group.children) m.frustumCulled = false;

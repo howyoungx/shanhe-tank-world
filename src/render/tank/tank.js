@@ -287,6 +287,7 @@ export class Tank {
         uniforms: { uCondTex: { value: this.condTex }, uHallColor: U.uHallColor, uHallFlash: U.uHallFlash, uMacro: U.uMacro },
       }));
       m.frustumCulled = false;
+      m.layers.set(2);
       m.userData.wall = w;
       m.userData.center = new THREE.Vector3((w.ax + w.bx) / 2, 2200, (w.az + w.bz) / 2);
       this.glass.push(m);
@@ -339,6 +340,7 @@ export class Tank {
       }));
       this.glow.frustumCulled = false;
       this.glow.renderOrder = 8;
+      this.glow.layers.set(2);
       this.group.add(this.glow);
     }
 

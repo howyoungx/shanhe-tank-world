@@ -32,6 +32,8 @@ uniform float uFallFlow[12];
 uniform float uAutumn;
 uniform vec4 uGust;
 uniform float uGustK;
+uniform float uAirTemp;
+uniform vec3 uSkyZenith;
 ${NOISE}
 ${LIGHT}
 ${BUMP}
@@ -164,6 +166,36 @@ void main() {
   if (fi > 0.5) band = mt.a * smoothstep(0.02, 0.45, uFallFlow[int(fi + 0.5) - 1]);
   albedo *= mix(1.0, 0.5, max(wet * 0.85, band));
 
+  /* Rain on the ground: water stands in the hollows of flat ground, drops
+     ring the surface, and each impact throws up a fleck of spray. Snow does
+     none of this: the same field is read as snowfall when the air is cold. */
+  float rainK = sB.g * smoothstep(0.0, 1.5, uAirTemp - 0.0065 * (vWorld.y - 1200.0)) * (1.0 - uMacro);
+  float pud = 0.0;
+  float splash = 0.0;
+  float flatK = smoothstep(0.93, 0.985, normalize(nt.xyz * 2.0 - 1.0).y) * (1.0 - snow);
+  if (flatK > 0.001 && wet > 0.02 && px < 14.0) {
+    float hollow = nE.g * 0.55 + nC.r * 0.45;
+    pud = smoothstep(0.0, 0.04, 0.06 + 0.3 * wet - hollow) * flatK * (1.0 - smoothstep(3.0, 14.0, px));
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), pud));
+    if (rainK > 0.01 && px < 0.6) {
+      vec2 g = vWorld.xz / 1.7;
+      vec2 id = floor(g);
+      vec2 f = fract(g) - 0.5;
+      float h = hash12(id);
+      float ph = fract(uTime * (1.2 + 0.8 * h) + h * 9.0);
+      float d = length(f);
+      float ring = smoothstep(0.07, 0.0, abs(d - ph * 0.46)) * (1.0 - ph) * rainK * (1.0 - smoothstep(0.12, 0.6, px));
+      N = normalize(N + vec3(f.x, 0.0, f.y) / max(d, 1e-3) * ring * 0.5);
+      vec2 g2 = vWorld.xz / 0.9 + 0.37;
+      vec2 id2 = floor(g2);
+      float h2 = hash12(id2 + 19.7);
+      float ph2 = fract(uTime * (2.0 + 1.5 * h2) + h2 * 5.0);
+      vec2 f2 = fract(g2) - 0.5 - (vec2(hash12(id2 + 3.1), hash12(id2 + 7.7)) - 0.5) * 0.6;
+      splash = (1.0 - smoothstep(0.03, 0.1, length(f2))) * (1.0 - ph2) * (1.0 - ph2) * step(h2, rainK) * (1.0 - smoothstep(0.05, 0.22, px));
+    }
+    albedo = mix(albedo, albedo * 0.42 + vec3(0.004, 0.005, 0.006), pud * 0.85);
+  }
+
   /* Running water. In the exhibit view it reads as a bright line (cool white
      for the player's own rain); inside the tank it is a wet sheen. */
   vec2 tx = vec2(1.0 / 1024.0, 1.0 / 640.0) * mix(0.85, 1.5, sA.g);
@@ -194,6 +226,15 @@ void main() {
   col += uSunColor * sh * cs * pow(max(dot(N, Hh), 0.0), 48.0) * gloss * 1.1;
   float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
   col += uSkyAmb * fres * gloss * 0.5;
+  /* Standing water is a mirror: a tight sun glint and the sky at grazing angles. */
+  if (pud > 0.001) {
+    col += uSunColor * sh * cs * pow(max(dot(N, Hh), 0.0), 500.0) * pud * 2.5;
+    vec3 R = reflect(-V, N);
+    float sa = max(dot(normalize(R.xz + vec2(1e-4)), normalize(uSunDir.xz + vec2(1e-4))), 0.0);
+    vec3 skyRefl = mix(mix(uFogAnti, uFogSun, sa * sa), uSkyZenith, pow(clamp(R.y, 0.0, 1.0), 0.6));
+    col = mix(col, skyRefl * 0.85, pud * (0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0)));
+  }
+  col += vec3(0.5, 0.55, 0.6) * splash * (uSunColor * sh * cs * 0.5 + ambientLight(vec3(0.0, 1.0, 0.0)) * 1.3) * 0.6;
 
   /* Ground fog (the fog tool and night drainage). */
   float fog = sB.b;
@@ -266,7 +307,7 @@ export class Terrain {
           uNormalTex: U.uNormalTex, uMatTex: U.uMatTex, uFallTex: U.uFallTex, uSimA: U.uSimA, uSimB: U.uSimB,
           uAccTex: U.uAccTex, uNoiseTex: U.uNoiseTex, uTankRect: U.uTankRect, uLanding: U.uLanding,
           uRockDetail: U.uRockDetail, uGroundDetail: U.uGroundDetail,
-          uFallFlow: U.uFallFlow, uAutumn: U.uAutumn, uGust: U.uGust, uGustK: U.uGustK,
+          uFallFlow: U.uFallFlow, uAutumn: U.uAutumn, uGust: U.uGust, uGustK: U.uGustK, uSkyZenith: U.uSkyZenith,
         },
         lightUniforms(),
       ),

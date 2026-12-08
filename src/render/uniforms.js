@@ -57,6 +57,7 @@ export const U = {
   uPlinthY: { value: 900 },
   uSnowLine: { value: 4000 },
   uSnowAmt: { value: 0 },
+  uAirTemp: { value: 15 },
   uShadowMap: { value: null },
   uShadowMat: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
   uShadowSplit: { value: new THREE.Vector3(1e9, 1e9, 1e9) },
@@ -71,7 +72,7 @@ export function lightUniforms() {
   return {
     uSunDir: U.uSunDir, uSunColor: U.uSunColor, uMoonDir: U.uMoonDir, uMoonColor: U.uMoonColor,
     uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb, uBounce: U.uBounce, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uFogSun: U.uFogSun, uFogAnti: U.uFogAnti,
-    uExposure: U.uExposure, uMacro: U.uMacro, uNight: U.uNight, uTime: U.uTime, uPixelAngle: U.uPixelAngle,
+    uExposure: U.uExposure, uMacro: U.uMacro, uNight: U.uNight, uTime: U.uTime, uPixelAngle: U.uPixelAngle, uAirTemp: U.uAirTemp,
     uClouds: U.uClouds, uHorizon0: U.uHorizon0, uHorizon1: U.uHorizon1, uHoriRect: U.uHoriRect, uHallFill: U.uHallFill,
     uShadowMap: U.uShadowMap, uShadowMat: U.uShadowMat, uShadowSplit: U.uShadowSplit, uShadowTexel: U.uShadowTexel,
     uShadowBias: U.uShadowBias, uShadowInfo: U.uShadowInfo, uSkySH: U.uSkySH,

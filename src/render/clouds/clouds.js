@@ -7,8 +7,7 @@ import * as THREE from 'three';
 import { X0, Z0 } from '../../core/config.js';
 import { U, lightUniforms } from '../uniforms.js';
 import { NOISE, LIGHT, BUMP } from '../glsl.js';
-import { buildNoise3D } from './noise3d.js';
-import { PUFF_VOL_FRAG } from './volumetric.js';
+import { CloudVolume, MAX_CLOUDS, MAX_LOBES } from './volumetric.js';
 
 const PUFF_VERT = `
 attribute vec3 aCenter;
@@ -185,8 +184,13 @@ void main() {
 }
 `;
 
+// Horizontal squeeze of the lobes for the volume pass.
+const HX = 0.68;
+
 export class Clouds {
-  constructor(quality) {
+  constructor(quality, post, hdr) {
+    this.post = post;
+    this.hdr = !!hdr;
     this.maxLobes = quality.lobes;
     this.max = 12 * quality.lobes;
     const quad = new THREE.InstancedBufferGeometry();
@@ -202,12 +206,15 @@ export class Clouds {
     quad.setAttribute('aParams', this.aParams);
     quad.setAttribute('aMisc', this.aMisc);
     quad.instanceCount = 0;
-    // High quality marches each lobe as a volume; the other tiers keep the cheaper impostor.
-    this.volumetric = !!quality.volumetric;
-    const noise3D = this.volumetric ? buildNoise3D(48) : null;
+    // The medium and high tiers draw the whole layer as one volume (volumetric.js);
+    // the low tier keeps the cheap impostor.
+    this.volumetric = false;
+    this.volume = null;
+    this.volumeActive = false;
+    this._lobes = [];
     this.mesh = new THREE.Mesh(quad, new THREE.ShaderMaterial({
-      vertexShader: PUFF_VERT, fragmentShader: this.volumetric ? PUFF_VOL_FRAG : PUFF_FRAG, transparent: true, depthWrite: false, premultipliedAlpha: true,
-      uniforms: Object.assign({ uNoiseTex: U.uNoiseTex, uNoise3D: { value: noise3D } }, lightUniforms()),
+      vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, transparent: true, depthWrite: false, premultipliedAlpha: true,
+      uniforms: Object.assign({ uNoiseTex: U.uNoiseTex }, lightUniforms()),
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
@@ -241,6 +248,7 @@ export class Clouds {
     }));
     this.shafts.frustumCulled = false;
     this.shafts.renderOrder = 2;
+    this.shafts.layers.set(2);
 
     /* Lightning. */
     this.boltMax = 96;
@@ -265,11 +273,72 @@ export class Clouds {
     }));
     this.bolt.frustumCulled = false;
     this.bolt.renderOrder = 7;
+    this.bolt.layers.set(2);
     this.boltAge = 99;
 
     this.group = new THREE.Group();
     this.group.add(this.shafts, this.mesh, this.bolt);
     this._fwd = new THREE.Vector3();
+    this.setQuality(quality);
+  }
+
+  setQuality(q) {
+    const steps = q.cloudVol > 1 ? 40 : 24;
+    const div = q.cloudVol > 1 ? 2 : 3;
+    this.volumetric = !!q.cloudVol && this.hdr;
+    if (this.volumetric && !this.volume) this.volume = new CloudVolume(this.post, steps, div);
+    else if (this.volume) this.volume.configure(steps, div);
+    this.mesh.visible = !this.volumetric;
+  }
+
+  // Draws the cloud layer over the solid world; the see-through things follow.
+  renderVolume(gl, camera) {
+    if (this.volume && this.volumeActive) this.volume.render(gl, camera);
+  }
+
+  // Per-cloud and per-lobe data for the volume pass.
+  _fillVolume(weather) {
+    const v = this.volume;
+    const A = v.lobeA;
+    const B = v.lobeB;
+    const S = v.cloudS;
+    const P = v.cloudP;
+    const Q = v.cloudQ;
+    let active = 0;
+    for (let ci = 0; ci < weather.clouds.length && ci < MAX_CLOUDS; ci++) {
+      const c = weather.clouds[ci];
+      const lobes = this.lobesOf(c, this._lobes);
+      const cnt = Math.min(lobes.length, MAX_LOBES);
+      let rad = 0;
+      let base = Infinity;
+      let top = -Infinity;
+      for (let j = 0; j < cnt; j++) {
+        const l = lobes[j];
+        const o = (ci * MAX_LOBES + j) * 4;
+        // The volume is drawn narrower and taller than the impostor's lobes: a cumulus with a
+        // flat base, not a lens. (Picking, rain and shadows keep using the wider lobes.)
+        const x = c.x + (l.x - c.x) * HX;
+        const z = c.z + (l.z - c.z) * HX;
+        const rx = l.rx * HX;
+        const rz = l.rz * HX;
+        const ry = Math.max(l.ry * 1.3, 0.4 * rx);
+        // Base and top are in the lobe's own units (height above its centre over its vertical radius).
+        A[o] = x; A[o + 1] = l.y; A[o + 2] = z; A[o + 3] = l.base / ry;
+        B[o] = 1 / rx; B[o + 1] = 1 / ry; B[o + 2] = 1 / rz; B[o + 3] = l.top / ry;
+        rad = Math.max(rad, Math.hypot(x - c.x, z - c.z) + Math.max(rx, rz));
+        base = Math.min(base, l.y + l.base);
+        top = Math.max(top, l.y + ry);
+      }
+      const load = Math.min(1, c.rain / 1.2e-5 + 0.35 * c.squeeze);
+      const flick = c.charge > 0.15 || c.shake > 0.2 ? Math.min(1, c.charge * 0.6 + c.shake * 0.5) * (0.5 + 0.5 * Math.sin(U.uTime.value * 31.0 + c.seed)) : 0;
+      const fade = c.fade > 0.02 ? c.fade : 0;
+      S[ci * 4] = c.x; S[ci * 4 + 1] = c.z; S[ci * 4 + 2] = fade > 0 ? rad : 0; S[ci * 4 + 3] = base;
+      P[ci * 4] = top; P[ci * 4 + 1] = ci * MAX_LOBES; P[ci * 4 + 2] = cnt; P[ci * 4 + 3] = fade;
+      Q[ci * 4] = load; Q[ci * 4 + 1] = flick; Q[ci * 4 + 2] = (c.seed % 1000) / 1000; Q[ci * 4 + 3] = 0;
+      if (fade > 0) active++;
+    }
+    for (let ci = weather.clouds.length; ci < MAX_CLOUDS; ci++) S[ci * 4 + 2] = 0;
+    this.volumeActive = active > 0;
   }
 
   /* World-space lobe list of a cloud, for drawing and for picking. */
@@ -292,6 +361,7 @@ export class Clouds {
   }
 
   update(weather, camera, dt) {
+    if (this.volumetric) this._fillVolume(weather);
     const items = this.items;
     items.length = 0;
     const fwd = camera.getWorldDirection(this._fwd);

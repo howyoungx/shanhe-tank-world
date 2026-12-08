@@ -6,9 +6,9 @@ import { U } from './uniforms.js';
 import { SunShadows } from './shadows.js';
 
 export const QUALITY = {
-  low: { id: 'low', macroStep: 8, treeSpacing: 22, treeRange: 1500, normalDiv: 2, farStep: 4, bloom: false, fxaa: false, lobes: 5, maxDpr: 1.25, rainStreaks: 500, simHz: 10, lodPx: 4, shadowCascades: 0, shadowRes: 0, ao: false, aoSamples: 0, dof: false, motion: false, volumetric: false, detail: false },
-  medium: { id: 'medium', macroStep: 4, treeSpacing: 16, treeRange: 2400, normalDiv: 1, farStep: 4, bloom: true, fxaa: true, lobes: 7, maxDpr: 1.75, rainStreaks: 1200, simHz: 12, lodPx: 3, shadowCascades: 2, shadowRes: 768, ao: true, aoSamples: 8, dof: false, motion: false, volumetric: false, detail: false },
-  high: { id: 'high', macroStep: 2, treeSpacing: 13, treeRange: 3200, normalDiv: 1, farStep: 2, bloom: true, fxaa: true, lobes: 9, maxDpr: 2, rainStreaks: 2000, simHz: 15, lodPx: 3, shadowCascades: 3, shadowRes: 1024, ao: true, aoSamples: 12, dof: true, motion: true, volumetric: true, detail: true },
+  low: { id: 'low', macroStep: 8, treeSpacing: 22, treeRange: 1500, normalDiv: 2, farStep: 4, bloom: false, fxaa: false, lobes: 5, maxDpr: 1.25, rainStreaks: 500, simHz: 10, lodPx: 4, shadowCascades: 0, shadowRes: 0, ao: false, aoSamples: 0, dof: false, motion: false, cloudVol: 0, detail: false },
+  medium: { id: 'medium', macroStep: 4, treeSpacing: 16, treeRange: 2400, normalDiv: 1, farStep: 4, bloom: true, fxaa: true, lobes: 7, maxDpr: 1.75, rainStreaks: 1200, simHz: 12, lodPx: 3, shadowCascades: 2, shadowRes: 768, ao: true, aoSamples: 8, dof: false, motion: false, cloudVol: 1, detail: false },
+  high: { id: 'high', macroStep: 2, treeSpacing: 13, treeRange: 3200, normalDiv: 1, farStep: 2, bloom: true, fxaa: true, lobes: 9, maxDpr: 2, rainStreaks: 2000, simHz: 15, lodPx: 3, shadowCascades: 3, shadowRes: 1024, ao: true, aoSamples: 12, dof: true, motion: true, cloudVol: 2, detail: true },
 };
 
 /* Pick a preset from what the device tells us about itself. */
@@ -54,6 +54,7 @@ export class Renderer {
     this._lastMacro = -1;
     this.shadows = new SunShadows(this.gl, this.quality);
     this.casters = { terrain: [], trees: [] };
+    this.clouds = null;
     this.treeRange = 3000;
     this.renderScale = 1;
     this.dynamic = true;
@@ -116,7 +117,20 @@ export class Renderer {
     this.gl.setRenderTarget(this.post.rtScene);
     this.gl.setClearColor(0x000000, 1);
     this.gl.clear(true, true, false);
-    this.gl.render(scene, camera);
+    // Layer 0 is the solid world. Layer 2 holds the see-through things that must draw over the
+    // clouds (water, rain, glass); with the cloud volume they follow the cloud composite.
+    const L = camera.layers;
+    if (this.clouds && this.clouds.volumetric) {
+      L.set(0);
+      this.gl.render(scene, camera);
+      this.clouds.renderVolume(this.gl, camera);
+      L.set(2);
+      this.gl.render(scene, camera);
+    } else {
+      L.enable(2);
+      this.gl.render(scene, camera);
+    }
+    L.set(0);
     // Camera reprojection for motion blur; a cut (view change, jump) has no history.
     const vp = this._vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const macro = U.uMacro.value;

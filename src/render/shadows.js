@@ -10,20 +10,43 @@ const DEPTH_VERT = `
 void main() { gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }
 `;
 
-const TREE_DEPTH_VERT = `
+export const TREE_DEPTH_VERT = `
 attribute vec4 aPos;
 attribute vec4 aVar;
+attribute float aAo;
+attribute float aCid;
 uniform float uRange;
 uniform vec3 uCamPos;
+uniform float uAutumn;
+varying vec2 vUv;
+varying float vAo;
+varying float vCid;
 void main() {
   float dist = length(uCamPos - aPos.xyz);
   float fade = 1.0 - smoothstep(uRange * 0.82, uRange, dist);
   float c = cos(aVar.x);
   float s = sin(aVar.x);
-  float wScale = mix(0.85, 1.25, aVar.z) * (aVar.y > 0.5 ? 1.45 : 1.0);
+  float wScale = mix(0.85, 1.25, aVar.z) * (aVar.y > 0.5 ? 1.1 : 1.0);
   vec3 lp = vec3(position.x * wScale, position.y, position.z * wScale);
   vec3 p = vec3(lp.x * c - lp.z * s, lp.y, lp.x * s + lp.z * c) * aPos.w * fade;
+  vUv = uv;
+  vAo = aAo;
+  vCid = fract(aCid * 0.6180339 + aVar.w * 7.31);
   gl_Position = projectionMatrix * viewMatrix * vec4(aPos.xyz + p, 1.0);
+}
+`;
+
+/* Foliage cards are cut out here too, so a bough casts a bough's shadow. */
+export const TREE_DEPTH_FRAG = `
+uniform sampler2D uCard;
+uniform float uAutumn;
+varying vec2 vUv;
+varying float vAo;
+varying float vCid;
+void main() {
+  float bare = clamp(uAutumn - 1.0, 0.0, 1.0);
+  if (vAo > 0.0 && (vCid < bare * 0.72 || texture2D(uCard, vUv).a < 0.4)) discard;
+  gl_FragColor = vec4(1.0);
 }
 `;
 
@@ -39,7 +62,7 @@ export class SunShadows {
     this.matTerrain = new THREE.ShaderMaterial({ vertexShader: DEPTH_VERT, fragmentShader: DEPTH_FRAG, side: THREE.DoubleSide, colorWrite: false });
     this.matTrees = new THREE.ShaderMaterial({
       vertexShader: TREE_DEPTH_VERT, fragmentShader: DEPTH_FRAG, side: THREE.DoubleSide, colorWrite: false,
-      uniforms: { uRange: { value: 3000 }, uCamPos: { value: new THREE.Vector3() } },
+      uniforms: { uRange: { value: 3000 }, uCamPos: { value: new THREE.Vector3() }, uCard: { value: null }, uAutumn: U.uAutumn },
     });
     this.matrices = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
     U.uShadowMat.value = this.matrices;
@@ -122,6 +145,13 @@ export class SunShadows {
     const gl = this.gl;
     this.matTrees.uniforms.uRange.value = treeRange;
     this.matTrees.uniforms.uCamPos.value.copy(camera.position);
+    // Each tree mesh brings its own depth material, so its cards can be cut out.
+    for (const m of treeCasters) {
+      const d = m.userData.depth;
+      if (!d) continue;
+      d.uniforms.uRange.value = treeRange;
+      d.uniforms.uCamPos.value.copy(camera.position);
+    }
     for (const m of terrainCasters) m.userData.lit = m.material;
     for (const m of treeCasters) m.userData.lit = m.material;
     const rt = this.rt;
@@ -160,7 +190,7 @@ export class SunShadows {
       rt.viewport.set(tx * S, ty * S, S, S);
       rt.scissor.set(tx * S, ty * S, S, S);
       for (const m of terrainCasters) m.material = this.matTerrain;
-      for (const m of treeCasters) m.material = this.matTrees;
+      for (const m of treeCasters) m.material = m.userData.depth || this.matTrees;
       gl.setRenderTarget(rt);
       gl.render(scene, cam);
       // One tile is half the atlas wide, so NDC -1..1 covers 0.25 of the atlas.

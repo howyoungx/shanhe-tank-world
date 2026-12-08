@@ -244,6 +244,7 @@ uniform sampler2D uSimB;
 uniform sampler2D uNoiseTex;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
+uniform float uAirTemp;
 ${NOISE}
 ${LIGHT}
 void main() {
@@ -276,7 +277,7 @@ void main() {
   foam = clamp(foam + rapid * smoothstep(0.3, 0.75, n2 * 0.75 + n1 * 0.35), 0.0, 1.0);
   vec3 col = mix(body, skyRefl * 0.85, fres * 0.7) + uSunColor * spec * 7.0 + vec3(0.62, 0.65, 0.68) * foam * (uSunColor * sh * cs * 0.7 + ambientLight(vec3(0.0, 1.0, 0.0)) * 1.4);
   /* Rain rings on the surface. */
-  float rain = texture2D(uSimB, uv).g;
+  float rain = texture2D(uSimB, uv).g * smoothstep(0.0, 1.5, uAirTemp - 0.0065 * (vWorld.y - 1200.0));
   if (rain > 0.02) {
     vec2 g = vWorld.xz / 2.2;
     vec2 id = floor(g);
@@ -484,6 +485,7 @@ export class Water {
       }));
       this.fallMesh.frustumCulled = false;
       this.fallMesh.renderOrder = 1;
+      this.fallMesh.layers.set(2);
       this.group.add(this.fallMesh);
     }
 
@@ -538,6 +540,7 @@ export class Water {
       }));
       this.mist.frustumCulled = false;
       this.mist.renderOrder = 2;
+      this.mist.layers.set(2);
       this.group.add(this.mist);
     }
 
@@ -655,6 +658,7 @@ export class Water {
       }));
       this.rivers.frustumCulled = false;
       this.rivers.renderOrder = 0;
+      this.rivers.layers.set(2);
       this.rivers.visible = false;
       this.group.add(this.rivers);
     }
@@ -683,6 +687,7 @@ export class Water {
       }));
       this.rain.frustumCulled = false;
       this.rain.renderOrder = 4;
+      this.rain.layers.set(2);
       this.rain.visible = false;
       this.group.add(this.rain);
     }
@@ -715,7 +720,7 @@ export class Water {
       this.rainU.uSpeed.value = snow ? 1.6 : 9;
       this.rainU.uLength.value = snow ? 0.12 : 1.3;
       this.rainU.uTint.value.set(snow ? 0.85 : 0.5, snow ? 0.87 : 0.53, snow ? 0.9 : 0.58);
-      this.rainU.uGain.value = Math.min(1, g) * (snow ? 0.8 : 0.42);
+      this.rainU.uGain.value = Math.min(1, g) * (snow ? 0.8 : 0.32);
     }
   }
 }
