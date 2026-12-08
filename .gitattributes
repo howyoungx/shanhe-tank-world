@@ -1,0 +1,3 @@
+# Height and flow rasters: never touched by line-ending conversion.
+data/yosemite/* binary
+public/data/yosemite/*.shc binary

@@ -1,0 +1,43 @@
+{
+  "schema": "shanhe-runtime-data/1",
+  "source": "data/yosemite",
+  "files": {
+    "height.shc": {
+      "kind": 1,
+      "width": 2049,
+      "height": 1281,
+      "rawBytes": 5249538,
+      "bytes": 2052334,
+      "sha256": "387a19e1ab1c414f4dfa7df4f815d1eaedb5e54af66b6e920f0abd3862b774b3"
+    },
+    "far.shc": {
+      "kind": 1,
+      "width": 1025,
+      "height": 1025,
+      "rawBytes": 2101250,
+      "bytes": 1255928,
+      "sha256": "e2ddc5bcf9259e918d8b74b1c05c8a6080d8ed356f211c65e29b8237cbd88443"
+    },
+    "acc.shc": {
+      "kind": 3,
+      "width": 1024,
+      "height": 640,
+      "rawBytes": 2621440,
+      "bytes": 603983,
+      "sha256": "704bf6635b4669336b2b3e2ca60f9855b875fe9d1e2e6a9e0b92c8ae4b9392dd"
+    },
+    "d8.shc": {
+      "kind": 2,
+      "width": 1024,
+      "height": 640,
+      "rawBytes": 655360,
+      "bytes": 92203,
+      "sha256": "404709024ad79ac0b65b7241c6235904528cd6492986af1e03cf539474e35406"
+    },
+    "meta.json": {
+      "bytes": 34795,
+      "sha256": "28b0d0dbc682d3552e7654916b12126416add9a81828524b2713a1ad41fb3d93"
+    }
+  },
+  "totalBytes": 4039243
+}
