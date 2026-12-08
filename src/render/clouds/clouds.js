@@ -98,7 +98,7 @@ void main() {
   }
   float rag = vnoise3(vec3(p.xz / 260.0, vMisc.y * 9.0));
   float lowK = (1.0 - smoothstep(0.0, 0.6, h)) * (1.0 - uMacro);
-  vec3 amb = mix(uGroundAmb * 1.4 + uSkyAmb * 0.3, uSkyAmb * 1.35, n.y * 0.5 + 0.5) * mix(0.5, 1.0, h);
+  vec3 amb = mix(uGroundAmb * 1.4 + uSkyAmb * 0.3, uSkyAmb * 1.35, n.y * 0.5 + 0.5) * mix(0.5, 1.0, h) * mix(1.0, 0.2, uNight);
   amb *= 1.0 + lowK * (0.3 + 0.6 * rag);
   lit += uSunColor * vParams.z * 0.06 * lowK * (0.6 + 0.8 * rag);
   vec3 col = vec3(0.8, 0.805, 0.81) * (lit + amb + uMoonColor * max(ndl, 0.0) * 0.55);
@@ -122,7 +122,8 @@ varying float vAng;
 varying vec4 vTop;
 void main() {
   float ang = atan(position.z, position.x);
-  float r = aBase.w * (1.0 + 0.12 * (1.0 - position.y));
+  float wob = 1.0 + 0.06 * sin(ang * 3.0 + aTop.w * 40.0) + 0.04 * sin(ang * 7.0 + aTop.w * 17.0);
+  float r = aBase.w * (1.0 + 0.12 * (1.0 - position.y)) * wob;
   vWorld = vec3(aBase.x + cos(ang) * r, mix(aBase.y, aTop.x, position.y), aBase.z + sin(ang) * r);
   vN = normalize(vec3(cos(ang), 0.0, sin(ang)));
   vH = position.y;
@@ -144,12 +145,12 @@ ${LIGHT}
 void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   float rim = abs(dot(normalize(vN), V));
-  float soft = smoothstep(0.0, mix(0.6, 0.9, 1.0 - uMacro), rim);
+  float soft = smoothstep(0.0, mix(0.75, 0.95, 1.0 - uMacro), rim);
   float fall = vTop.z;
   float vis = smoothstep(1.0 - fall - 0.06, 1.0 - fall + 0.04, vH);
   float streak = texture2D(uNoiseTex, vec2(vAng * 2.0 + vTop.w, vH * 0.03 + uTime * 0.02)).r;
   float fine = texture2D(uNoiseTex, vec2(vAng * 5.0 + vTop.w * 3.0, vH * 0.08 + uTime * 0.04)).g;
-  float a = vTop.y * soft * vis * (0.34 + 0.5 * streak + 0.2 * fine) * smoothstep(0.0, 0.1, vH) * (1.0 - smoothstep(0.7, 1.0, vH));
+  float a = vTop.y * soft * vis * (0.16 + 0.6 * streak + 0.24 * fine) * smoothstep(0.0, 0.22, vH) * (1.0 - smoothstep(0.7, 1.0, vH));
   a *= mix(0.6, 1.0, smoothstep(1200.0, 4500.0, length(cameraPosition - vWorld)));
   vec3 col = (uSkyAmb * 1.8 + uSunColor * 0.2 + uMoonColor) * vec3(0.5, 0.52, 0.56);
   if (uMacro < 0.5) col = aerial(col, vWorld);
@@ -184,8 +185,9 @@ void main() {
 }
 `;
 
-// Horizontal squeeze of the lobes for the volume pass.
-const HX = 0.68;
+// Horizontal squeeze and vertical stretch of the lobes for the volume pass.
+const HX = 0.6;
+const VY = 1.45;
 
 export class Clouds {
   constructor(quality, post, hdr) {
@@ -289,6 +291,8 @@ export class Clouds {
     if (this.volumetric && !this.volume) this.volume = new CloudVolume(this.post, steps, div);
     else if (this.volume) this.volume.configure(steps, div);
     this.mesh.visible = !this.volumetric;
+    // With the volume pass the rain is marched in the same buffer; the mesh curtain is the low tier's.
+    this.shafts.visible = !this.volumetric;
   }
 
   // Draws the cloud layer over the solid world; the see-through things follow.
@@ -304,6 +308,7 @@ export class Clouds {
     const S = v.cloudS;
     const P = v.cloudP;
     const Q = v.cloudQ;
+    const R = v.cloudR;
     let active = 0;
     for (let ci = 0; ci < weather.clouds.length && ci < MAX_CLOUDS; ci++) {
       const c = weather.clouds[ci];
@@ -316,15 +321,17 @@ export class Clouds {
         const l = lobes[j];
         const o = (ci * MAX_LOBES + j) * 4;
         // The volume is drawn narrower and taller than the impostor's lobes: a cumulus with a
-        // flat base, not a lens. (Picking, rain and shadows keep using the wider lobes.)
+        // flat base, not a lens. Lobes out towards the rim are lower, so the top is a dome.
+        // (Picking, rain and shadows keep using the wider lobes.)
+        const out = Math.min(1, Math.hypot(l.x - c.x, l.z - c.z) / (c.r * 0.7));
         const x = c.x + (l.x - c.x) * HX;
         const z = c.z + (l.z - c.z) * HX;
         const rx = l.rx * HX;
         const rz = l.rz * HX;
-        const ry = Math.max(l.ry * 1.3, 0.4 * rx);
+        const ry = Math.max(l.ry * VY * (1 - 0.5 * out), 0.42 * rx);
         // Base and top are in the lobe's own units (height above its centre over its vertical radius).
         A[o] = x; A[o + 1] = l.y; A[o + 2] = z; A[o + 3] = l.base / ry;
-        B[o] = 1 / rx; B[o + 1] = 1 / ry; B[o + 2] = 1 / rz; B[o + 3] = l.top / ry;
+        B[o] = 1 / rx; B[o + 1] = 1 / ry; B[o + 2] = 1 / rz; B[o + 3] = 1;
         rad = Math.max(rad, Math.hypot(x - c.x, z - c.z) + Math.max(rx, rz));
         base = Math.min(base, l.y + l.base);
         top = Math.max(top, l.y + ry);
@@ -332,12 +339,19 @@ export class Clouds {
       const load = Math.min(1, c.rain / 1.2e-5 + 0.35 * c.squeeze);
       const flick = c.charge > 0.15 || c.shake > 0.2 ? Math.min(1, c.charge * 0.6 + c.shake * 0.5) * (0.5 + 0.5 * Math.sin(U.uTime.value * 31.0 + c.seed)) : 0;
       const fade = c.fade > 0.02 ? c.fade : 0;
-      S[ci * 4] = c.x; S[ci * 4 + 1] = c.z; S[ci * 4 + 2] = fade > 0 ? rad : 0; S[ci * 4 + 3] = base;
-      P[ci * 4] = top; P[ci * 4 + 1] = ci * MAX_LOBES; P[ci * 4 + 2] = cnt; P[ci * 4 + 3] = fade;
+      // Rain: the column under a raining cloud, down to the lowest ground it covers.
+      const rainK = c.rain > 1e-7 && fade > 0.05 ? Math.min(1, Math.pow(c.rain / 2.3e-5, 0.6)) * fade : 0;
+      const ground = rainK > 0 ? Math.min(base - 60, weather.terrain.extremeInDisc(c.x, c.z, c.foot, false, 96) - 30) : base;
+      R[ci * 4] = ground; R[ci * 4 + 1] = c.foot; R[ci * 4 + 2] = c.fall; R[ci * 4 + 3] = rainK;
+      S[ci * 4] = c.x; S[ci * 4 + 1] = c.z; S[ci * 4 + 2] = fade > 0 ? Math.max(rad, rainK > 0 ? c.foot : 0) : 0; S[ci * 4 + 3] = base;
+      P[ci * 4] = Math.min(top, 3530); P[ci * 4 + 1] = ci * MAX_LOBES; P[ci * 4 + 2] = cnt; P[ci * 4 + 3] = fade;
       Q[ci * 4] = load; Q[ci * 4 + 1] = flick; Q[ci * 4 + 2] = (c.seed % 1000) / 1000; Q[ci * 4 + 3] = 0;
       if (fade > 0) active++;
     }
-    for (let ci = weather.clouds.length; ci < MAX_CLOUDS; ci++) S[ci * 4 + 2] = 0;
+    for (let ci = weather.clouds.length; ci < MAX_CLOUDS; ci++) {
+      S[ci * 4 + 2] = 0;
+      R[ci * 4 + 3] = 0;
+    }
     this.volumeActive = active > 0;
   }
 

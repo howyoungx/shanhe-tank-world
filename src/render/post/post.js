@@ -259,7 +259,7 @@ uniform sampler2D tAO;
 uniform float uBloom;
 uniform float uAOK;
 uniform sampler2D tAdapt;
-uniform vec2 uAuto;
+uniform vec4 uAuto;
 uniform sampler2D tShaft;
 uniform float uShaftK;
 uniform float uVignette;
@@ -276,7 +276,7 @@ void main() {
   }
   if (uAuto.y > 0.5) {
     float avg = exp2(texture2D(tAdapt, vec2(0.5)).r * 14.0 - 12.0);
-    c *= clamp(pow(uAuto.x / max(avg, 1e-3), 0.5), 0.7, 1.9);
+    c *= clamp(pow(uAuto.x / max(avg, 1e-3), 0.5), uAuto.z, uAuto.w);
   }
   c += texture2D(tShaft, vUv).r * 4.0 * uShaftK;
   c += texture2D(tBloom, vUv).rgb * uBloom;
@@ -424,7 +424,7 @@ export class PostFX {
     this.mAOBlur = pass(AOBLUR, { tAO: { value: null }, tDepth: { value: this.depth }, uProj: proj, uDir: { value: new THREE.Vector2() } });
     this.mComp = pass(COMPOSITE, {
       tScene: { value: null }, tBloom: { value: null }, tAO: { value: this.rtAO.texture }, uBloom: { value: 0.55 },
-      tAdapt: { value: null }, uAuto: { value: new THREE.Vector2(0.16, 0) },
+      tAdapt: { value: null }, uAuto: { value: new THREE.Vector4(0.16, 0, 0.7, 1.9) },
       tShaft: { value: this.rtShaft2.texture }, uShaftK: { value: 0 },
       uAOK: { value: 0 }, uVignette: { value: 0.5 }, uGrain: { value: 0.012 }, uSeed: { value: 0 },
     });
@@ -538,9 +538,12 @@ export class PostFX {
       this.adaptIdx = 1 - this.adaptIdx;
       this.adapted = true;
       this.mComp.uniforms.tAdapt.value = b.texture;
-      this.mComp.uniforms.uAuto.value.set(0.045 + 0.115 * params.day, 1);
+      // Inside the tank the exposure may swing widely; in the dark hall it barely moves, or the
+      // bright tank would burn out against the black room.
+      const m = Math.min(1, Math.max(0, params.macro || 0));
+      this.mComp.uniforms.uAuto.value.set(0.045 + 0.115 * params.day, 1, 0.7 + 0.15 * m, 1.9 - 0.65 * m);
     } else {
-      this.mComp.uniforms.uAuto.value.set(0.16, 0);
+      this.mComp.uniforms.uAuto.value.set(0.16, 0, 0.7, 1.9);
     }
     const shaftK = this.lensOn && camera ? params.shaftK || 0 : 0;
     if (shaftK > 0) {

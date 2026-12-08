@@ -100,7 +100,7 @@ export class Weather {
 
   _baseFor(x, z, r) {
     const top = this.terrain.extremeInDisc(x, z, r * 0.8, true, 96);
-    return clamp(top + 480, 2650, 3200);
+    return clamp(top + 320, 2650, 3200);
   }
 
   _spawn(x, z, r) {

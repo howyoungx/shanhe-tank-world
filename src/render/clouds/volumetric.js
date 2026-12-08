@@ -50,8 +50,10 @@ uniform vec4 uLobeB[96];
 uniform vec4 uCloudS[12];
 uniform vec4 uCloudP[12];
 uniform vec4 uCloudQ[12];
+uniform vec4 uCloudR[12];
 uniform float uTime;
 uniform float uMacro;
+uniform float uNight;
 uniform float uExposure;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -60,6 +62,8 @@ uniform vec3 uGroundAmb;
 uniform vec3 uMoonColor;
 uniform vec3 uFogSun;
 uniform vec3 uFogAnti;
+uniform vec3 uHazeSun;
+uniform vec3 uHazeAnti;
 uniform float uFogDensity;
 ${RAY}
 
@@ -79,8 +83,8 @@ float shape(vec3 p, int row0, int cnt, float baseY, float topY, out float hf) {
     vec4 a = uLobeA[row0 + j];
     vec4 b = uLobeB[row0 + j];
     vec3 q = (p - a.xyz) * b.xyz;
-    // Below a lobe's centre its walls go straight down to the flat base.
-    float r2 = dot(q.xz, q.xz) + (q.y > 0.0 ? q.y * q.y : 0.0);
+    // The whole ellipsoid, cut by the flat base: the walls lean in below the equator.
+    float r2 = dot(q, q);
     if (r2 < 1.0 && q.y > a.w) {
       float h = (q.y - a.w) / max(b.w - a.w, 0.05);
       f = max(f, (1.0 - r2) * smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h)));
@@ -99,17 +103,49 @@ float density(float f, float hf, vec3 p, float seed) {
   return clamp((f - e) / max(1.0 - e, 0.05) * 1.6, 0.0, 1.0);
 }
 
+// Rain under a cloud: a soft-edged column down to the ground, streaked by a noise stretched
+// along the fall, with its leading edge at 'fall' of the way down.
+float rainDensity(vec3 p, vec2 cxz, vec4 cr, float baseY, float seed) {
+  float radial = 1.0 - smoothstep(0.5, 1.0, length(p.xz - cxz) / cr.y);
+  if (radial <= 0.0) return 0.0;
+  float hf = clamp((p.y - cr.x) / max(baseY - cr.x, 1.0), 0.0, 1.0);
+  float front = 1.0 - smoothstep(cr.z - 0.08, cr.z + 0.02, 1.0 - hf);
+  float n = texture(uNoise3D, vec3(p.x / 420.0, p.y / 2400.0 + uTime * 0.2, p.z / 420.0) + seed * 13.0).g;
+  float n2 = texture(uNoise3D, vec3(p.x / 150.0, p.y / 1500.0 + uTime * 0.3, p.z / 150.0) + seed * 7.0).b;
+  float streak = smoothstep(0.2, 0.8, n * 0.65 + n2 * 0.35);
+  return radial * front * (0.3 + 0.7 * streak) * cr.w;
+}
+
+// Marches one ray segment through a rain column.
+void marchRain(vec3 ro, vec3 rd, float t0, float t1, float jitter, vec2 cxz, vec4 cr, float baseY, float seed, inout vec3 acc, inout float Tf, inout float front) {
+  float dt = (t1 - t0) / 14.0;
+  float t = t0 + dt * jitter;
+  for (int i = 0; i < 14; i++) {
+    vec3 p = ro + rd * t;
+    float dn = rainDensity(p, cxz, cr, baseY, seed);
+    if (dn > 0.002) {
+      if (t < front) front = t;
+      float hf = clamp((p.y - cr.x) / max(baseY - cr.x, 1.0), 0.0, 1.0);
+      vec3 rc = (uSkyAmb * 1.5 + uSunColor * 0.16 * (0.35 + 0.65 * hf) + uMoonColor * 0.6) * vec3(0.46, 0.48, 0.52);
+      float al = 1.0 - exp(-dn * dt * 5.5e-4);
+      acc += Tf * al * rc;
+      Tf *= 1.0 - al;
+    }
+    t += dt;
+  }
+}
+
 // Distance haze for a cloud of opacity 'cover' and colour 'col' (not premultiplied).
 vec3 aerial(vec3 col, vec3 wp, float cover) {
   vec3 d = wp - uCamPos;
   float dist = length(d);
   float hAvg = (wp.y + uCamPos.y) * 0.5;
-  float dens = uFogDensity * exp(-max(hAvg - 1200.0, 0.0) / 1700.0);
+  float dens = uFogDensity * exp(-max(hAvg - 1200.0, 0.0) / 1500.0);
   float t = exp(-dist * dens);
   vec2 dh = d.xz / max(length(d.xz), 1e-3);
   vec2 sh = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
   float s = max(dot(dh, sh), 0.0);
-  return mix(mix(uFogAnti, uFogSun, s * s), col, t) * cover;
+  return mix(mix(uHazeAnti, uHazeSun, s * s), col, t) * cover;
 }
 
 void main() {
@@ -136,7 +172,9 @@ void main() {
     float sq = sqrt(disc);
     float ta = max((-b - sq) / a, 0.0);
     float tb = (-b + sq) / a;
-    float y0 = (s.w - ro.y) * invY;
+    // A raining cloud's column reaches down to the ground.
+    float yb = uCloudR[i].w > 0.001 ? min(s.w, uCloudR[i].x) : s.w;
+    float y0 = (yb - ro.y) * invY;
     float y1 = (uCloudP[i].x - ro.y) * invY;
     ta = max(ta, min(y0, y1));
     tb = min(min(tb, max(y0, y1)), tMax);
@@ -162,21 +200,31 @@ void main() {
   float front = FAR;
   float jitter = ign(gl_FragCoord.xy);
   float mu = dot(rd, uSunDir);
-  float phase = mix(hg(mu, 0.72), hg(mu, -0.2), 0.55);
+  float phase = min(mix(hg(mu, 0.72), hg(mu, -0.2), 0.55), 3.0);
   for (int ci = 0; ci < 4; ci++) {
     if (ci >= n) break;
     int c = idx[ci];
     vec4 cp = uCloudP[c];
     vec4 cq = uCloudQ[c];
+    vec4 cr = uCloudR[c];
     int row0 = int(cp.y + 0.5);
     int cnt = int(cp.z + 0.5);
     float baseY = uCloudS[c].w;
     float topY = cp.x;
     float R = uCloudS[c].z;
-    float dt = (tB[ci] - tA[ci]) / float(STEPS);
-    float t = tA[ci] + dt * jitter;
-    float Tf = 1.0;
+    // The ray is in the rain column below the base and in the cloud above it.
+    float tBase = (baseY - ro.y) * invY;
+    float tc0 = rd.y > 0.0 ? max(tA[ci], tBase) : tA[ci];
+    float tc1 = rd.y > 0.0 ? tB[ci] : min(tB[ci], tBase);
+    float tr0 = rd.y > 0.0 ? tA[ci] : max(tA[ci], tBase);
+    float tr1 = rd.y > 0.0 ? min(tB[ci], tBase) : tB[ci];
     vec3 acc = vec3(0.0);
+    float Tf = 1.0;
+    // Looking up, the rain is in front of the cloud.
+    if (rd.y > 0.0 && cr.w > 0.001 && tr1 > tr0) marchRain(ro, rd, tr0, tr1, jitter, uCloudS[c].xy, cr, baseY, cq.z, acc, Tf, front);
+    if (tc1 > tc0) {
+    float dt = (tc1 - tc0) / float(STEPS);
+    float t = tc0 + dt * jitter;
     for (int i = 0; i < STEPS; i++) {
       vec3 p = ro + rd * t;
       float hf;
@@ -195,10 +243,11 @@ void main() {
           tau *= SIGMA * 0.5;
           float sunT = 0.4 * exp(-tau) + 0.4 * exp(-tau * 0.2) + 0.2 * exp(-tau * 0.04);
           float under = mix(0.35, 1.0, smoothstep(0.0, 0.5, hf));
-          vec3 amb = mix(uGroundAmb * 1.5 + uSkyAmb * 0.4, uSkyAmb * 1.55, hf) * (0.55 + 0.45 * hf);
+          vec3 amb = mix(uGroundAmb * 1.5 + uSkyAmb * 0.4, uSkyAmb * 1.55, hf) * (0.55 + 0.45 * hf) * mix(1.0, 0.2, uNight);
           float load = cq.x;
           vec3 lit = uSunColor * sunT * phase * 0.8 * under * (1.0 - 0.45 * load * (1.0 - hf));
-          vec3 c0 = vec3(0.9, 0.905, 0.91) * (lit + amb * (1.0 - 0.35 * load * (1.0 - hf)) + uMoonColor * 0.25 * hf);
+          // At night the top of a cloud catches the moon; its base stays dark.
+          vec3 c0 = vec3(0.9, 0.905, 0.91) * (lit + amb * (1.0 - 0.35 * load * (1.0 - hf)) + uMoonColor * 0.35 * (0.15 + 0.85 * hf * hf));
           c0 += vec3(0.7, 0.78, 1.0) * cq.y * (0.6 + hf) * 3.0;
           float al = 1.0 - exp(-dn * SIGMA * dt * 2.4);
           acc += Tf * al * c0;
@@ -208,6 +257,9 @@ void main() {
       }
       t += dt;
     }
+    }
+    // Looking down, the rain is behind the cloud.
+    if (rd.y <= 0.0 && cr.w > 0.001 && tr1 > tr0) marchRain(ro, rd, tr0, tr1, jitter, uCloudS[c].xy, cr, baseY, cq.z, acc, Tf, front);
     if (uMacro < 0.5 && Tf < 0.999) acc = aerial(acc / (1.0 - Tf), vec3(uCloudS[c].x, baseY + 0.5 * (topY - baseY), uCloudS[c].y), 1.0 - Tf);
     col += T * acc;
     T *= Tf;
@@ -272,6 +324,7 @@ export class CloudVolume {
     this.cloudS = new Float32Array(MAX_CLOUDS * 4);
     this.cloudP = new Float32Array(MAX_CLOUDS * 4);
     this.cloudQ = new Float32Array(MAX_CLOUDS * 4);
+    this.cloudR = new Float32Array(MAX_CLOUDS * 4);
     const opt = {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
@@ -307,10 +360,10 @@ export class CloudVolume {
       uniforms: Object.assign({
         tDepth: { value: this.post.depth }, uNoise3D: { value: this.noise },
         uLobeA: { value: this.lobeA }, uLobeB: { value: this.lobeB },
-        uCloudS: { value: this.cloudS }, uCloudP: { value: this.cloudP }, uCloudQ: { value: this.cloudQ },
-        uTime: U.uTime, uMacro: U.uMacro, uExposure: U.uExposure,
+        uCloudS: { value: this.cloudS }, uCloudP: { value: this.cloudP }, uCloudQ: { value: this.cloudQ }, uCloudR: { value: this.cloudR },
+        uTime: U.uTime, uMacro: U.uMacro, uNight: U.uNight, uExposure: U.uExposure,
         uSunDir: U.uSunDir, uSunColor: U.uSunColor, uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb, uMoonColor: U.uMoonColor,
-        uFogSun: U.uFogSun, uFogAnti: U.uFogAnti, uFogDensity: U.uFogDensity,
+        uFogSun: U.uFogSun, uFogAnti: U.uFogAnti, uHazeSun: U.uHazeSun, uHazeAnti: U.uHazeAnti, uFogDensity: U.uFogDensity,
       }, this.cam),
     });
   }

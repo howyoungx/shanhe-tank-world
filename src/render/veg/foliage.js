@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 
-function rng(seed) {
+export function rng(seed) {
   let s = seed >>> 0;
   return () => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -16,7 +16,7 @@ function rng(seed) {
 /* draw(ctx, mask, size) runs twice with the same strokes: once in colour, once
    as a white-on-clear coverage mask. Colour and coverage are then merged, so
    filtering never bleeds black into the cut-out edge. */
-function bake(size, draw) {
+export function bake(size, draw) {
   const cc = document.createElement('canvas');
   const cm = document.createElement('canvas');
   cc.width = cm.width = size;
@@ -44,7 +44,7 @@ function bake(size, draw) {
   return tex;
 }
 
-const style = (mask, r, g) => (mask ? '#fff' : 'rgb(' + Math.round(r * 255) + ',' + Math.round(g * 255) + ',' + Math.round(r * 255) + ')');
+export const style = (mask, r, g) => (mask ? '#fff' : 'rgb(' + Math.round(r * 255) + ',' + Math.round(g * 255) + ',' + Math.round(r * 255) + ')');
 
 function corner(ctx, mask, S) {
   ctx.fillStyle = style(mask, 0.3, 0.5);

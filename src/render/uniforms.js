@@ -19,9 +19,12 @@ export const U = {
   uFogColor: v3(),
   uFogSun: v3(),
   uFogAnti: v3(),
+  /* What the haze in front of a slope scatters: dimmer than the sky at the horizon. */
+  uHazeSun: v3(),
+  uHazeAnti: v3(),
   uRockDetail: { value: null },
   uGroundDetail: { value: null },
-  uFogDensity: { value: 1.25e-4 },
+  uFogDensity: { value: 1.0e-4 },
   uExposure: { value: 1 },
   uMacro: { value: 1 },
   uNight: { value: 0 },
@@ -71,7 +74,7 @@ export const U = {
 export function lightUniforms() {
   return {
     uSunDir: U.uSunDir, uSunColor: U.uSunColor, uMoonDir: U.uMoonDir, uMoonColor: U.uMoonColor,
-    uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb, uBounce: U.uBounce, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uFogSun: U.uFogSun, uFogAnti: U.uFogAnti,
+    uSkyAmb: U.uSkyAmb, uGroundAmb: U.uGroundAmb, uBounce: U.uBounce, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uFogSun: U.uFogSun, uFogAnti: U.uFogAnti, uHazeSun: U.uHazeSun, uHazeAnti: U.uHazeAnti,
     uExposure: U.uExposure, uMacro: U.uMacro, uNight: U.uNight, uTime: U.uTime, uPixelAngle: U.uPixelAngle, uAirTemp: U.uAirTemp,
     uClouds: U.uClouds, uHorizon0: U.uHorizon0, uHorizon1: U.uHorizon1, uHoriRect: U.uHoriRect, uHallFill: U.uHallFill,
     uShadowMap: U.uShadowMap, uShadowMat: U.uShadowMat, uShadowSplit: U.uShadowSplit, uShadowTexel: U.uShadowTexel,

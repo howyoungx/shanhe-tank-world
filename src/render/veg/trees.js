@@ -17,7 +17,11 @@ attribute vec4 aPos;
 attribute vec4 aVar;
 attribute float aAo;
 attribute float aCid;
+attribute float aKeep;
 uniform float uRange;
+uniform vec2 uThin;
+uniform float uThinK;
+uniform float uGrow;
 uniform vec2 uWind;
 uniform vec4 uTankRect;
 uniform float uSnowLine;
@@ -37,11 +41,15 @@ ${LIGHT}
 void main() {
   float dist = length(cameraPosition - aPos.xyz);
   float fade = 1.0 - smoothstep(uRange * 0.82, uRange, dist);
+  // Before the far level takes over, every other tree shrinks away and the rest grow to keep the canopy closed.
+  float farK = smoothstep(uThin.x, uThin.y, dist) * uThinK;
+  fade *= mix(1.0, farK, 1.0 - aKeep);
+  float grow = 1.0 + (uGrow - 1.0) * farK * aKeep;
   float c = cos(aVar.x);
   float s = sin(aVar.x);
   float wScale = mix(0.85, 1.25, aVar.z) * (aVar.y > 0.5 ? 1.1 : 1.0);
   vec3 lp = vec3(position.x * wScale, position.y, position.z * wScale);
-  vec3 p = vec3(lp.x * c - lp.z * s, lp.y, lp.x * s + lp.z * c) * aPos.w * fade;
+  vec3 p = vec3(lp.x * c - lp.z * s, lp.y, lp.x * s + lp.z * c) * aPos.w * fade * grow;
   float sway = sin(uTime * 1.4 + aPos.x * 0.013 + aPos.z * 0.017) * 0.5 + 0.5;
   p.xz += uWind * sway * lp.y * lp.y * aPos.w * 0.03;
   // Foliage flutters a little along the card's own normal; wood does not.
@@ -90,12 +98,18 @@ void main() {
   float px = length(cameraPosition - vWorld) * uPixelAngle;
   // The cut-out thins out with distance as the mip chain averages it; ask for more of it there.
   float cut = mix(0.4, 0.52, bare) / (1.0 + 0.6 * smoothstep(0.06, 0.6, px));
-  if (t.a < cut) discard;
+  // A one- or two-pixel band of ordered dither along the edge of a card, so the cut-out is not a stair.
+  float fw = clamp(fwidth(t.a), 0.0, 0.22) * 1.3;
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (t.a < cut - fw + 2.0 * fw * ign) discard;
   vec3 N = normalize(vN);
   float autumn = clamp(uAutumn, 0.0, 1.0);
   vec3 conifer = mix(vec3(0.022, 0.040, 0.022), vec3(0.036, 0.052, 0.026), vVar.z);
   vec3 broad = mix(vec3(0.06, 0.10, 0.03), mix(vec3(0.32, 0.21, 0.045), vec3(0.36, 0.13, 0.035), vVar.z), autumn);
   broad = mix(broad, vec3(0.10, 0.085, 0.07), winter);
+  // Far away a crown is part of the forest's texture: pull its colour towards the canopy's mean, so a
+  // hillside of aspens reads as a warm haze instead of a field of bright dots.
+  broad = mix(broad, vec3(0.105, 0.09, 0.048), 0.74 * smoothstep(350.0, 1700.0, length(cameraPosition - vWorld)));
   vec3 alb = mix(conifer, broad, uKind) * (0.4 + 1.2 * t.r) * (0.82 + 0.36 * t.g);
   alb = mix(vec3(0.045, 0.035, 0.028) * (0.6 + 1.5 * t.r), alb, leaf);
   // Snow settles on whatever faces up: the top of a bough, not its underside.
@@ -265,16 +279,17 @@ function broadleafBase(limbs, perLimb, top, grow) {
   tube(b, [0, 0, 0], [0, 0.46, 0], 0.038, 0.026, 6);
   tube(b, [0, 0.44, 0], [0, 0.84, 0], 0.026, 0.008, 5);
   // One lobe at the end of each limb, and one on top of the trunk.
-  const lobes = [[0, 0.86, 0, 0.12 * grow]];
+  // A wide, low crown: limbs reach well out from the trunk, so the tree is not a ball on a stick.
+  const lobes = [[0, 0.8, 0, 0.15 * grow]];
   for (let k = 0; k < limbs; k++) {
     const a = (k / limbs) * 2 * Math.PI + 0.5 + 0.5 * (rnd() - 0.5);
-    const r = (0.1 + 0.06 * rnd()) * grow;
-    const y0 = 0.26 + 0.12 * rnd();
-    const e = [Math.cos(a) * r, y0 + 0.3 + 0.1 * rnd(), Math.sin(a) * r];
+    const r = (0.17 + 0.09 * rnd()) * grow;
+    const y0 = 0.2 + 0.1 * rnd();
+    const e = [Math.cos(a) * r, y0 + 0.26 + 0.12 * rnd(), Math.sin(a) * r];
     tube(b, [0, y0, 0], e, 0.02, 0.007, 4);
-    lobes.push([e[0], e[1] + 0.05, e[2], (0.105 + 0.03 * rnd()) * grow]);
+    lobes.push([e[0], e[1] + 0.05, e[2], (0.13 + 0.04 * rnd()) * grow]);
   }
-  const C = [0, 0.68, 0];
+  const C = [0, 0.6, 0];
   let id = 1;
   lobes.forEach((l, li) => {
     const n = li === 0 ? top : perLimb;
@@ -297,8 +312,8 @@ function broadleafBase(limbs, perLimb, top, grow) {
       const rot = rnd() * Math.PI;
       const c1 = add(scale(t1, Math.cos(rot)), scale(t2, Math.sin(rot)));
       const c2 = norm(add(add(scale(t2, Math.cos(rot)), scale(t1, -Math.sin(rot))), scale(nrm, (rnd() - 0.5) * 0.9)));
-      const s = (0.085 + 0.04 * rnd()) * grow;
-      const ao = Math.min(1, 0.3 + 0.7 * Math.pow(Math.hypot(p[0] - C[0], p[1] - C[1], p[2] - C[2]) / 0.32, 1.5));
+      const s = (0.095 + 0.04 * rnd()) * grow;
+      const ao = Math.min(1, 0.3 + 0.7 * Math.pow(Math.hypot(p[0] - C[0], p[1] - C[1], p[2] - C[2]) / 0.4, 1.5));
       b.card(id++);
       const i0 = b.vert(add(add(p, scale(c1, -s)), scale(c2, -s)), nrm, U0, V0, ao);
       const i1 = b.vert(add(add(p, scale(c1, s)), scale(c2, -s)), nrm, U1, V0, ao);
@@ -324,7 +339,13 @@ const SHAPE = {
   ],
 };
 // Shares of the tree range at which the next level takes over.
-const LOD_SPLIT = [0.2, 0.45];
+const LOD_SPLIT = [0.1, 0.3];
+// The far level draws every other tree, a quarter larger, to keep the canopy closed with half the cards.
+const FAR_STRIDE = 2;
+const FAR_GROW = 1.25;
+// The shadow pass never sees the richest cards: the middle level near the camera, the far level beyond.
+const SHADOW_NEAR = 320;
+const SHADOW_RANGE = 760;
 
 function makeBase(s) {
   return { conifer: coniferBase(...s.conifer), broadleaf: broadleafBase(...s.broadleaf) };
@@ -345,23 +366,20 @@ export class Trees {
     this.range = quality.treeRange;
     this.spacing = quality.treeSpacing;
     this.cards = { conifer: coniferCard(256), broadleaf: leafCard(256) };
-    const lit = (kind) => new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
-      uniforms: Object.assign({
-        uRange: { value: this.range }, uWind: U.uWind, uTankRect: U.uTankRect, uAutumn: U.uAutumn, uSnowLine: U.uSnowLine, uSnowAmt: U.uSnowAmt,
-        uSimA: U.uSimA, uSimB: U.uSimB, uCard: { value: this.cards[kind] }, uKind: { value: kind === 'broadleaf' ? 1 : 0 },
-      }, lightUniforms()),
-    });
     const depth = (kind) => new THREE.ShaderMaterial({
       vertexShader: TREE_DEPTH_VERT, fragmentShader: TREE_DEPTH_FRAG, side: THREE.DoubleSide, colorWrite: false,
       uniforms: { uRange: { value: this.range }, uCamPos: { value: new THREE.Vector3() }, uCard: { value: this.cards[kind] }, uAutumn: U.uAutumn },
     });
-    this.materials = { conifer: lit('conifer'), broadleaf: lit('broadleaf') };
     this.depths = { conifer: depth('conifer'), broadleaf: depth('broadleaf') };
     this.base = [];
+    this.lit = [];
     this.levels = 1;
     this._shapes(quality);
-    this.chunks = terrain.chunks.map((c) => ({ c, built: false, lv: null, meshes: [], data: null }));
+    // Shadow casters live in their own group on layers 3 and 4, so a cascade never draws the lit trees.
+    this.shadowGroup = new THREE.Group();
+    this.group.add(this.shadowGroup);
+    this.shadowOn = quality.shadowCascades > 0;
+    this.chunks = terrain.chunks.map((c) => ({ c, built: false, lv: null, meshes: [], shadowMeshes: [], data: null }));
   }
 
   // Near the camera chunks use the richest base; further out they switch to
@@ -370,10 +388,29 @@ export class Trees {
     const s = SHAPE[q.id] || SHAPE.medium;
     this.levels = s.length;
     this.base = s.map(makeBase);
+    // One material per level: the level before the last thins its trees out with distance.
+    for (const m of this.lit) {
+      m.conifer.dispose();
+      m.broadleaf.dispose();
+    }
+    const sw = this.range * (this.levels > 2 ? LOD_SPLIT[1] : LOD_SPLIT[0]);
+    this.lit = s.map((_, lv) => {
+      const thin = this.levels > 1 && lv === this.levels - 2 ? 1 : 0;
+      const mk = (kind) => new THREE.ShaderMaterial({
+        vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
+        uniforms: Object.assign({
+          uRange: { value: this.range }, uWind: U.uWind, uTankRect: U.uTankRect, uAutumn: U.uAutumn, uSnowLine: U.uSnowLine, uSnowAmt: U.uSnowAmt,
+          uSimA: U.uSimA, uSimB: U.uSimB, uCard: { value: this.cards[kind] }, uKind: { value: kind === 'broadleaf' ? 1 : 0 },
+          uThin: { value: new THREE.Vector2(sw * 0.55, sw * 0.98) }, uThinK: { value: thin }, uGrow: { value: FAR_GROW },
+        }, lightUniforms()),
+      });
+      return { conifer: mk('conifer'), broadleaf: mk('broadleaf') };
+    });
   }
 
-  _mesh(base, data, chunk, kind) {
-    const n = data.length / 8;
+  // layer 0: the lit tree. Layer 3: a shadow caster near the camera, layer 4: one further out.
+  _mesh(base, data, chunk, kind, stride, grow, layer, mat) {
+    const n = Math.ceil(data.length / 8 / stride);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(base.pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(base.nor, 3));
@@ -384,18 +421,29 @@ export class Trees {
     const pos = new Float32Array(n * 4);
     const v = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
-      pos.set(data.subarray(i * 8, i * 8 + 4), i * 4);
-      v.set(data.subarray(i * 8 + 4, i * 8 + 8), i * 4);
+      const k = i * stride * 8;
+      pos[i * 4] = data[k];
+      pos[i * 4 + 1] = data[k + 1];
+      pos[i * 4 + 2] = data[k + 2];
+      pos[i * 4 + 3] = data[k + 3] * grow;
+      v[i * 4] = data[k + 4];
+      v[i * 4 + 1] = data[k + 5];
+      v[i * 4 + 2] = data[k + 6];
+      v[i * 4 + 3] = data[k + 7];
     }
     g.setAttribute('aPos', new THREE.InstancedBufferAttribute(pos, 4));
     g.setAttribute('aVar', new THREE.InstancedBufferAttribute(v, 4));
+    // Which trees stay when the far level keeps only every other one.
+    const keep = new Float32Array(n);
+    for (let i = 0; i < n; i++) keep[i] = (i * stride) % 2 === 0 ? 1 : 0;
+    g.setAttribute('aKeep', new THREE.InstancedBufferAttribute(keep, 1));
     g.instanceCount = n;
     g.boundingSphere = new THREE.Sphere(chunk.c.center.clone(), chunk.c.radius + 60);
-    const m = new THREE.Mesh(g, this.materials[kind]);
+    const m = new THREE.Mesh(g, layer ? this.depths[kind] : mat);
     m.userData.depth = this.depths[kind];
     m.matrixAutoUpdate = false;
-    m.layers.enable(1);
-    this.group.add(m);
+    m.layers.set(layer);
+    (layer ? this.shadowGroup : this.group).add(m);
     return m;
   }
 
@@ -439,34 +487,52 @@ export class Trees {
       this.group.remove(m);
       m.geometry.dispose();
     }
+    for (const m of ch.shadowMeshes) {
+      this.shadowGroup.remove(m);
+      m.geometry.dispose();
+    }
     ch.meshes = [];
+    ch.shadowMeshes = [];
     const base = this.base[lv];
-    if (ch.data.conifer) ch.meshes.push(this._mesh(base.conifer, ch.data.conifer, ch, 'conifer'));
-    if (ch.data.broadleaf) ch.meshes.push(this._mesh(base.broadleaf, ch.data.broadleaf, ch, 'broadleaf'));
+    const last = this.levels - 1;
+    const far = last > 0 && lv === last;
+    const near = this.base[Math.min(1, last)];
+    for (const kind of ['conifer', 'broadleaf']) {
+      const data = ch.data[kind];
+      if (!data) continue;
+      ch.meshes.push(this._mesh(base[kind], data, ch, kind, far ? FAR_STRIDE : 1, far ? FAR_GROW : 1, 0, this.lit[lv][kind]));
+      if (!this.shadowOn) continue;
+      // Near the camera the shadow keeps every tree at the middle level; further out it thins like the far level.
+      ch.shadowMeshes.push(this._mesh(near[kind], data, ch, kind, 1, 1, 3));
+      if (last > 0) ch.shadowMeshes.push(this._mesh(this.base[last][kind], data, ch, kind, FAR_STRIDE, FAR_GROW, 4));
+    }
     ch.lv = lv;
   }
 
   setQuality(q) {
     this.range = q.treeRange;
     this.spacing = q.treeSpacing;
-    for (const k of ['conifer', 'broadleaf']) {
-      this.materials[k].uniforms.uRange.value = this.range;
-      this.depths[k].uniforms.uRange.value = this.range;
-    }
+    for (const k of ['conifer', 'broadleaf']) this.depths[k].uniforms.uRange.value = this.range;
+    this.shadowOn = q.shadowCascades > 0;
     this._shapes(q);
     for (const ch of this.chunks) {
       for (const m of ch.meshes) {
         this.group.remove(m);
         m.geometry.dispose();
       }
+      for (const m of ch.shadowMeshes) {
+        this.shadowGroup.remove(m);
+        m.geometry.dispose();
+      }
       ch.meshes = [];
+      ch.shadowMeshes = [];
       ch.built = false;
       ch.lv = null;
     }
   }
 
   casters() {
-    return this.group.children;
+    return this.shadowGroup.children;
   }
 
   update(camera) {
@@ -480,6 +546,8 @@ export class Trees {
       if (this.levels > 2 && d > r * LOD_SPLIT[1]) lv = 2;
       if (vis && ch.lv !== lv) this._rebuild(ch, lv);
       for (const m of ch.meshes) m.visible = vis;
+      const sv = vis && d < SHADOW_RANGE;
+      for (let i = 0; i < ch.shadowMeshes.length; i++) ch.shadowMeshes[i].visible = sv && (i === 0 ? d < SHADOW_NEAR : d >= SHADOW_NEAR);
     }
   }
 }

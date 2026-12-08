@@ -185,6 +185,9 @@ export class SunShadows {
       cam.far = D + r + 50;
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
+      // Trees cast from the middle level near the camera (layer 3) and from the far level beyond (layer 4).
+      cam.layers.set(1);
+      cam.layers.enable(i === 0 ? 3 : 4);
       const tx = i % 2;
       const ty = (i / 2) | 0;
       rt.viewport.set(tx * S, ty * S, S, S);

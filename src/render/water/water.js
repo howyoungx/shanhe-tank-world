@@ -605,7 +605,7 @@ export class Water {
       let v = 0;
       const meander = (x, z) => {
         const sl = Math.hypot(terrain.heightAt(x + 6, z) - terrain.heightAt(x - 6, z), terrain.heightAt(x, z + 6) - terrain.heightAt(x, z - 6)) / 12;
-        const a = 13 * Math.max(0, 1 - Math.min(1, Math.max(0, (sl - 0.03) / 0.12)));
+        const a = 7 * Math.max(0, 1 - Math.min(1, Math.max(0, (sl - 0.03) / 0.12)));
         return [x + a * Math.sin(z / 43 + x / 71), z + a * Math.sin(x / 37 - z / 59)];
       };
       for (let k = 0; k < N; k++) {

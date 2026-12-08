@@ -52,6 +52,8 @@ uniform vec3 uBounce;
 uniform vec3 uFogColor;
 uniform vec3 uFogSun;
 uniform vec3 uFogAnti;
+uniform vec3 uHazeSun;
+uniform vec3 uHazeAnti;
 uniform float uFogDensity;
 uniform float uExposure;
 uniform float uMacro;
@@ -185,12 +187,12 @@ vec3 aerial(vec3 col, vec3 wp) {
   vec3 d = wp - cameraPosition;
   float dist = length(d);
   float hAvg = (wp.y + cameraPosition.y) * 0.5;
-  float dens = uFogDensity * exp(-max(hAvg - 1200.0, 0.0) / 1700.0);
+  float dens = uFogDensity * exp(-max(hAvg - 1200.0, 0.0) / 1500.0);
   float t = exp(-dist * dens);
   vec2 dh = d.xz / max(length(d.xz), 1e-3);
   vec2 sh = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
   float s = max(dot(dh, sh), 0.0);
-  return mix(mix(uFogAnti, uFogSun, s * s), col, t);
+  return mix(mix(uHazeAnti, uHazeSun, s * s), col, t);
 }
 `;
 

@@ -112,9 +112,14 @@ void main() {
   vec3 veg = mix(litter, conifer, smoothstep(0.06, 0.42, forest));
   veg = mix(veg, grass, meadow * (1.0 - forest));
   veg = mix(veg, alpine, smoothstep(0.25, 0.6, rockM) * (1.0 - cliff));
-  /* Dry stream beds: pale gravel where a channel runs. */
-  float bed = smoothstep(0.56, 0.7, acc + (nB.a - 0.5) * 0.16 + (nC.r - 0.5) * 0.08) * (1.0 - uMacro);
-  veg = mix(veg, vec3(0.2, 0.185, 0.16), bed * 0.7 * (1.0 - forest));
+  /* Dry stream beds: pale gravel where a channel runs. The bed is wider than the water and broken
+     into bars, so the stream sits inside it rather than beside it. */
+  vec2 bx = vec2(1.0 / 1024.0, 1.0 / 640.0) * mix(0.9, 2.2, smoothstep(0.93, 0.985, normalize(nt.xyz * 2.0 - 1.0).y));
+  float accW = max(acc, max(max(texture2D(uAccTex, uv + bx).r, texture2D(uAccTex, uv - bx).r), max(texture2D(uAccTex, uv + vec2(bx.x, -bx.y)).r, texture2D(uAccTex, uv + vec2(-bx.x, bx.y)).r)));
+  float bed = smoothstep(0.5, 0.68, accW + (nB.a - 0.5) * 0.14 + (nC.r - 0.5) * 0.1) * (1.0 - uMacro);
+  bed *= 1.0 - 0.5 * smoothstep(0.55, 0.8, nE.g);
+  vec3 gravel = mix(vec3(0.19, 0.175, 0.15), vec3(0.27, 0.25, 0.21), smoothstep(0.35, 0.75, nC.g)) * (0.82 + 0.36 * nD.r);
+  veg = mix(veg, gravel, bed * 0.75 * (1.0 - forest));
   if (nearE > 0.001) {
     float tuft = smoothstep(0.3, 0.75, nE.r * 0.4 + nF.g * 0.3 + nC.g * 0.3);
     vec3 ground = mix(grass * 0.72, grass * 1.22, tuft);
@@ -203,9 +208,10 @@ void main() {
   float chan = mix(sA.a, dmax, uMacro);
   float line = smoothstep(0.035, 0.12, chan) * (1.0 - snow) * (1.0 - bed * (1.0 - uMacro));
   float film = smoothstep(0.02, 0.1, sA.r) * (1.0 - snow);
-  vec3 lineCol = mix(vec3(0.20, 0.235, 0.26), vec3(0.72, 0.82, 0.96), smoothstep(0.12, 0.5, sA.g));
+  // From outside the tank the water is a bright line; inside it is the dark wet thread the ribbon runs on.
+  vec3 lineCol = mix(mix(vec3(0.20, 0.235, 0.26), vec3(0.075, 0.08, 0.082), 1.0 - uMacro), vec3(0.72, 0.82, 0.96), smoothstep(0.12, 0.5, sA.g));
   // Inside the tank the sheen is for the river beds; on a cliff it only speckles behind the falling water.
-  float lineK = line * mix(0.35 * (1.0 - 0.7 * cliff), 0.95, uMacro);
+  float lineK = line * mix(0.5 * (1.0 - 0.7 * cliff), 0.95, uMacro);
   albedo = mix(albedo, albedo * 0.72 + vec3(0.012, 0.014, 0.018), film * 0.7);
   albedo = mix(albedo, lineCol, lineK);
 

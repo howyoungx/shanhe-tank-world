@@ -18,6 +18,7 @@ import { Clouds } from './render/clouds/clouds.js';
 import { Sky } from './render/sky/sky.js';
 import { Water } from './render/water/water.js';
 import { Trees } from './render/veg/trees.js';
+import { Cover } from './render/veg/cover.js';
 import { MacroRig } from './view/macro.js';
 import { MicroRig } from './view/micro.js';
 import { Transition } from './view/transition.js';
@@ -115,10 +116,12 @@ export class Game {
     this.water = new Water(this.world, quality);
     this.trees = new Trees(this.world, this.terrain, quality);
     this.trees.group.visible = false;
+    this.cover = new Cover(this.world, this.terrain, quality);
+    this.cover.group.visible = false;
     this.renderer.casters = { terrain: this.terrain.casters(), trees: this.trees.casters() };
     this.renderer.treeRange = quality.treeRange;
     if (this.params.get('shadow') === '0') this.renderer.shadows.disable();
-    this.scene.add(this.far.mesh, this.hall.group, this.tank.group, this.terrain.group, this.trees.group, this.sky.mesh, this.clouds.group, this.water.group);
+    this.scene.add(this.far.mesh, this.hall.group, this.tank.group, this.terrain.group, this.trees.group, this.cover.group, this.sky.mesh, this.clouds.group, this.water.group);
 
     this.macro = new MacroRig(this.camera);
     this.micro = new MicroRig(this.camera);
@@ -338,6 +341,7 @@ export class Game {
       }
       this.terrain.setQuality(this.renderer.quality);
       this.trees.setQuality(this.renderer.quality);
+      this.cover.setQuality(this.renderer.quality);
       this.clouds.setQuality(this.renderer.quality);
       this.renderer.treeRange = this.renderer.quality.treeRange;
     } else if (key === 'fps') this.renderer.targetFps = Number(v) || 0;
@@ -392,6 +396,7 @@ export class Game {
     this.hall.group.visible = !on;
     this.tank.setVisible(!on);
     this.trees.group.visible = on;
+    this.cover.group.visible = on;
     U.uMacro.value = on ? 0 : 1;
   }
 
@@ -594,11 +599,13 @@ export class Game {
       this.micro.update(dt, this.boost, this.slow);
       this.terrain.update(this.camera);
       this.trees.update(this.camera);
+      this.cover.update(this.camera);
     } else {
       this.trans.update(dt);
       if (U.uMacro.value < 0.5) {
         this.terrain.update(this.camera);
         this.trees.update(this.camera);
+        this.cover.update(this.camera);
       }
     }
     this.tools.update(dt, performance.now() / 1000);
@@ -692,6 +699,7 @@ export class Game {
       dt: this.frameDt || 0.016,
       day: this.light ? this.light.day : 1,
       autoExposure: !this.params.has('noauto'),
+      macro: U.uMacro.value,
       shaftK: U.uMacro.value < 0.5 && !this.reduceMotion ? this._sunScreen() * 0.45 : 0,
       sunX: this._sunUv ? this._sunUv[0] : 0.5,
       sunY: this._sunUv ? this._sunUv[1] : 0.5,

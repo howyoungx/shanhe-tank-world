@@ -74,22 +74,29 @@ export function updateLighting(doy, hour) {
   const moonUp = sstep(-0.02, 0.1, m[1]) * (1 - day);
   U.uMoonColor.value.set(0.5, 0.62, 0.95).multiplyScalar(0.03 * moonUp);
   const dusk = sstep(-0.12, 0.02, sy) * (1 - sstep(0.02, 0.3, sy));
-  U.uSkyAmb.value.set(mix(0.018, 0.105, day) + 0.045 * dusk, mix(0.025, 0.119, day) + 0.04 * dusk, mix(0.042, 0.14, day) + 0.035 * dusk);
+  const low = (1 - sstep(0.05, 0.35, sy)) * sstep(-0.1, 0.05, sy);
+  /* The sky and its haze dim as the sun sinks, faster than the exposure opens up. */
+  const dim = 1 - 0.5 * low;
+  U.uSkyAmb.value.set(mix(0.018, 0.105, day) + 0.045 * dusk, mix(0.025, 0.119, day) + 0.04 * dusk, mix(0.042, 0.14, day) + 0.035 * dusk).multiplyScalar(1 - 0.25 * low);
   U.uGroundAmb.value.set(mix(0.003, 0.035, day), mix(0.004, 0.03, day), mix(0.006, 0.024, day));
   const night = 1 - sstep(-0.14, 0.04, sy);
   U.uNight.value = night;
   /* Open the exposure up while the sun is low and the valley sits in shade. */
-  const low = (1 - sstep(0.05, 0.35, sy)) * sstep(-0.1, 0.05, sy);
   U.uExposure.value = mix(1.0, 8.0, night) + 2.8 * low;
   /* The haze takes the colour of the horizon, so far mountains melt into the sky. */
-  U.uFogColor.value.set(mix(0.012, 0.5, day) + 0.05 * dusk, mix(0.016, 0.6, day) + 0.04 * dusk, mix(0.028, 0.74, day));
+  U.uFogColor.value.set((mix(0.012, 0.5, day) + 0.05 * dusk) * dim, (mix(0.016, 0.6, day) + 0.04 * dusk) * dim, mix(0.028, 0.74, day) * dim);
   U.uSkyHorizon.value.copy(U.uFogColor.value);
   // The haze is brighter and warmer on the sun's side of the sky, deeper blue opposite.
   const sc = U.uSunColor.value;
   const f = U.uFogColor.value;
   U.uFogSun.value.set(f.x * 1.3 + sc.x * 0.13, f.y * 1.24 + sc.y * 0.11, f.z * 1.12 + sc.z * 0.07);
   U.uFogAnti.value.set(f.x * 0.8, f.y * 0.84, f.z * 0.92);
-  U.uSkyZenith.value.set(mix(0.004, 0.17, day) + 0.03 * dusk, mix(0.006, 0.34, day), mix(0.014, 0.68, day) - 0.1 * dusk);
+  // Haze in front of a slope scatters less than the sky at the horizon does: without this a shaded
+  // wall five kilometres away is all haze and no rock.
+  const hazeK = 0.6 * (1 - 0.25 * low);
+  U.uHazeSun.value.copy(U.uFogSun.value).multiplyScalar(hazeK);
+  U.uHazeAnti.value.copy(U.uFogAnti.value).multiplyScalar(hazeK);
+  U.uSkyZenith.value.set((mix(0.004, 0.17, day) + 0.03 * dusk) * dim, mix(0.006, 0.34, day) * dim, (mix(0.014, 0.68, day) - 0.1 * dusk) * dim);
   skyProbe();
   return { sun: s, moon: m, day, night };
 }
